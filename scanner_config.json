@@ -1,0 +1,65 @@
+{
+  "telegram": {
+    "bot_token": "YOUR_TELEGRAM_BOT_TOKEN_HERE",
+    "chat_id": "YOUR_TELEGRAM_CHAT_ID_HERE",
+    "alert_prefix": "[MULTI-SCANNER]",
+    "enabled": true
+  },
+  "settings": {
+    "poll_interval_seconds": 20,
+    "request_delay_seconds": 0.4,
+    "nse_market_hours_ist": {
+      "start": "09:15",
+      "end": "15:35"
+    },
+    "enable_buy_alerts": true,
+    "enable_sell_alerts": true,
+    "enable_fundamentals_on_longterm": true,
+    "timeframes": {
+      "intraday": ["5m", "10m", "15m", "30m", "1h"],
+      "swing": ["1d"],
+      "long_term": ["1w", "1m"]
+    }
+  },
+  "watchlists": {
+    "stocks_nse": [
+      "RELIANCE.NS",
+      "TCS.NS",
+      "HDFCBANK.NS",
+      "ICICIBANK.NS",
+      "INFY.NS",
+      "SBIN.NS",
+      "LT.NS",
+      "AXISBANK.NS",
+      "BAJFINANCE.NS",
+      "BHARTIARTL.NS",
+      "SUNPHARMA.NS",
+      "ITC.NS",
+      "M&M.NS",
+      "TATASTEEL.NS",
+      "MARUTI.NS",
+      "TRENT.NS",
+      "BEL.NS",
+      "HAL.NS",
+      "TATAMOTORS.NS",
+      "DLF.NS"
+    ],
+    "commodities": [
+      "GC=F",
+      "SI=F",
+      "CL=F",
+      "NG=F",
+      "HG=F"
+    ],
+    "crypto_binance": [
+      "BTCUSDT",
+      "ETHUSDT",
+      "SOLUSDT",
+      "BNBUSDT",
+      "XRPUSDT",
+      "ADAUSDT",
+      "DOGEUSDT",
+      "AVAXUSDT"
+    ]
+  }
+}
