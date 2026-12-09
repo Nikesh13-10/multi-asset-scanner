@@ -498,6 +498,80 @@ def evaluate_early_boss(
     }
 
 
+
+
+def check_trend_reversal(df: pd.DataFrame, tf: str, active: Dict) -> Optional[Dict]:
+    """
+    Checks if an active BUY or SELL signal has hit SL or confirmed a Trend Reversal
+    on the latest closed candle.
+    """
+    if df is None or len(df) < 25 or not active:
+        return None
+
+    mode = active.get("mode", "INTRADAY")
+    direction = active.get("direction")
+    sl = float(active.get("sl", 0.0))
+    entry_price = float(active.get("entry_price", 0.0))
+    entry_ts = active.get("candle_ts", "")
+
+    data = df.copy()
+    row = data.iloc[-2]
+    ts = str(data.index[-2])
+    if ts == entry_ts:
+        return None  # Wait for a newer closed candle after entry
+
+    close = float(row["Close"])
+    high = float(row["High"])
+    low = float(row["Low"])
+    reason = None
+
+    if mode == "INTRADAY":
+        data["ema9"] = calc_ema(data["Close"], 9)
+        data["ema21"] = calc_ema(data["Close"], 21)
+        data["vwap"] = calc_session_vwap(data)
+        r = data.iloc[-2]
+        if direction == "BUY":
+            if sl > 0 and low <= sl:
+                reason = f"SL Hit ({sl})"
+            elif not pd.isna(r["vwap"]) and close < float(r["vwap"]) and float(r["ema9"]) < float(r["ema21"]):
+                reason = "Trend Reversal (Close < VWAP + EMA 9 < EMA 21)"
+        elif direction == "SELL":
+            if sl > 0 and high >= sl:
+                reason = f"SL Hit ({sl})"
+            elif not pd.isna(r["vwap"]) and close > float(r["vwap"]) and float(r["ema9"]) > float(r["ema21"]):
+                reason = "Trend Reversal (Close > VWAP + EMA 9 > EMA 21)"
+    else:
+        # SWING, EARLY-BOSS, LONG-TERM
+        data["ema20"] = calc_ema(data["Close"], 20)
+        ema20 = float(data["ema20"].iloc[-2])
+        if direction == "BUY":
+            if sl > 0 and low <= sl:
+                reason = f"SL Hit ({sl})"
+            elif close < ema20:
+                reason = f"Trend Reversal (Close < 20 EMA {ema20:.2f})"
+        elif direction == "SELL":
+            if sl > 0 and high >= sl:
+                reason = f"SL Hit ({sl})"
+            elif close > ema20:
+                reason = f"Trend Reversal (Close > 20 EMA {ema20:.2f})"
+
+    if not reason:
+        return None
+
+    return {
+        "mode": mode,
+        "timeframe": tf,
+        "direction": "REVERSAL",
+        "exit_side": f"EXIT {direction}",
+        "candle_ts": ts,
+        "price": round(close, 4),
+        "entry_price": round(entry_price, 4),
+        "sl": round(sl, 4),
+        "target": None,
+        "reason": reason,
+    }
+
+
 # ---------------------------------------------------------------------------
 # Data Fetchers (Binance Public API for Crypto, yfinance for NSE & Commodities)
 # ---------------------------------------------------------------------------
@@ -627,13 +701,28 @@ def save_json(path: Path, payload: Dict) -> None:
 
 def format_telegram_message(prefix: str, market: str, symbol: str, sig: Dict) -> str:
     display_sym = COMMODITY_LABELS.get(symbol, symbol.replace(".NS", ""))
-    arrow = "🟢 BUY" if sig["direction"] == "BUY" else "🔴 SELL"
     now_ist = datetime.now(IST).strftime("%d-%b %H:%M IST")
+
+    if sig["direction"] == "REVERSAL":
+        mode_tag = f"🔥 {sig['mode']}" if sig["mode"] == "EARLY-BOSS" else sig["mode"]
+        return (
+            f"🔄 {prefix} TREND REVERSAL ({sig.get('exit_side', 'EXIT')}) | {mode_tag} ({sig['timeframe'].upper()})\n"
+            f"Asset: {display_sym} [{market}]\n"
+            f"Current Price: {sig['price']}\n"
+            f"Prev Entry: {sig.get('entry_price')} | Prev SL: {sig['sl']}\n"
+            f"Trigger: {sig['reason']}\n"
+            f"Candle: {sig['candle_ts']}\n"
+            f"Time: {now_ist}"
+        )
+
+    arrow = "🟢 BUY" if sig["direction"] == "BUY" else "🔴 SELL"
+    mode_tag = f"🔥 {sig['mode']}" if sig["mode"] == "EARLY-BOSS" else sig["mode"]
     return (
-        f"{prefix} {arrow} | {sig['mode']} ({sig['timeframe'].upper()})\n"
+        f"{prefix} {arrow} | {mode_tag} ({sig['timeframe'].upper()})\n"
         f"Asset: {display_sym} [{market}]\n"
-        f"Price: {sig['price']}\n"
-        f"SL: {sig['sl']} | Target: {sig['target']}\n"
+        f"Entry Price: {sig['price']}\n"
+        f"Stop Loss (SL): {sig['sl']}\n"
+        f"Target: {sig['target']}\n"
         f"Setup: {sig['reason']}\n"
         f"Candle: {sig['candle_ts']}\n"
         f"Time: {now_ist}"
@@ -746,6 +835,17 @@ def scan_timeframe(
         if df is None or df.empty:
             continue
 
+        active_map = state.setdefault("active_positions", {})
+        pos_key = f"{symbol}|{tf}"
+        if pos_key in active_map:
+            rev_sig = check_trend_reversal(df, tf, active_map[pos_key])
+            if rev_sig:
+                msg = format_telegram_message(prefix, market, symbol, rev_sig)
+                send_telegram(cfg, msg)
+                del active_map[pos_key]
+                alerts_sent += 1
+                log.info("REVERSAL ALERT SENT: %s %s @ %s (%s)", symbol, tf, rev_sig["price"], rev_sig["reason"])
+
         sig = None
         if is_intraday:
             sig = evaluate_intraday(df, tf)
@@ -772,6 +872,13 @@ def scan_timeframe(
         msg = format_telegram_message(prefix, market, symbol, sig)
         send_telegram(cfg, msg)
         state[dedup_key] = sig["candle_ts"]
+        active_map[pos_key] = {
+            "mode": sig["mode"],
+            "direction": sig["direction"],
+            "entry_price": sig["price"],
+            "sl": sig["sl"],
+            "candle_ts": sig["candle_ts"],
+        }
         alerts_sent += 1
         log.info("ALERT SENT: %s %s %s @ %s", symbol, tf, sig["direction"], sig["price"])
 
@@ -806,6 +913,17 @@ def scan_early_boss(cfg: Dict, state: Dict) -> int:
         df_m = fetcher(symbol, "1m")
         time.sleep(delay)
 
+        active_map = state.setdefault("active_positions", {})
+        pos_key = f"{symbol}|EARLY-BOSS"
+        if pos_key in active_map:
+            rev_sig = check_trend_reversal(df_d, "D+W+M", active_map[pos_key])
+            if rev_sig:
+                msg = format_telegram_message(prefix, market, symbol, rev_sig)
+                send_telegram(cfg, msg)
+                del active_map[pos_key]
+                alerts_sent += 1
+                log.info("EARLY-BOSS REVERSAL SENT: %s @ %s (%s)", symbol, rev_sig["price"], rev_sig["reason"])
+
         sig = evaluate_early_boss(df_d, df_w, df_m)
         if not sig:
             continue
@@ -821,6 +939,13 @@ def scan_early_boss(cfg: Dict, state: Dict) -> int:
         msg = format_telegram_message(prefix, market, symbol, sig)
         send_telegram(cfg, msg)
         state[dedup_key] = sig["candle_ts"]
+        active_map[pos_key] = {
+            "mode": "EARLY-BOSS",
+            "direction": sig["direction"],
+            "entry_price": sig["price"],
+            "sl": sig["sl"],
+            "candle_ts": sig["candle_ts"],
+        }
         alerts_sent += 1
         log.info("EARLY-BOSS ALERT SENT: %s %s @ %s", symbol, sig["direction"], sig["price"])
 
@@ -933,8 +1058,23 @@ def run_self_test(cfg: Dict) -> None:
     sig_eb = evaluate_early_boss(df_eb_d, df_eb_w, df_eb_m)
     assert sig_eb is not None and sig_eb["direction"] == "BUY", f"Expected Early BOSS BUY, got {sig_eb}"
 
+    # Trend Reversal / SL Hit test on Early BOSS active BUY
+    df_rev = df_eb_d.copy()
+    df_rev.iloc[-2, df_rev.columns.get_loc("Close")] = 98.0
+    df_rev.iloc[-2, df_rev.columns.get_loc("Low")] = 97.5
+    active_mock = {
+        "mode": "EARLY-BOSS",
+        "direction": "BUY",
+        "entry_price": sig_eb["price"],
+        "sl": sig_eb["sl"],
+        "candle_ts": "2026-11-01 00:00:00+05:30",
+    }
+    sig_rev = check_trend_reversal(df_rev, "D+W+M", active_mock)
+    assert sig_rev is not None and sig_rev["direction"] == "REVERSAL", f"Expected REVERSAL, got {sig_rev}"
+
     sample_msg = format_telegram_message(cfg["telegram"]["alert_prefix"], "NSE", "RELIANCE.NS", sig_eb)
-    log.info("ALL SELF-TESTS PASSED!\nSample Alert:\n%s", sample_msg)
+    sample_rev = format_telegram_message(cfg["telegram"]["alert_prefix"], "NSE", "RELIANCE.NS", sig_rev)
+    log.info("ALL SELF-TESTS PASSED!\nSample Early-BOSS Alert:\n%s\n\nSample Reversal Alert:\n%s", sample_msg, sample_rev)
 
 
 def main() -> None:
