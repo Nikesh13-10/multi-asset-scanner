@@ -2,8 +2,8 @@ name: Multi-Asset & Early BOSS Scanner
 
 on:
   schedule:
-    # Runs every 15 minutes (adjust to '40 3,10,15 * * *' for Swing/Long-Term/Early BOSS only on Private Repo)
-    - cron: '*/15 * * * *'
+    # Runs 3 times daily (09:30 IST, 15:30 IST Market Close, 21:30 IST Global/Crypto)
+    - cron: '0 4,10,16 * * *'
   workflow_dispatch:
 
 jobs:
