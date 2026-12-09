@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """
 Multi-Asset Swing, Long-Term & Early BOSS Scanner + Telegram Alerts
-Markets: ~200 Indian Stocks (Large/Mid/Liquid Small Cap NSE), 8 Commodities, 20 Crypto (Binance)
+Markets: ~194 Indian Stocks (Large/Mid/Liquid Small Cap NSE), 8 Commodities, 20 Crypto (Binance)
 Timeframes: Swing (1d), Long-Term (1w, 1m), Early BOSS (D+W+M)
-Signals: BUY + SELL + Trend Reversal / SL Hit alerts on confirmed closed candles.
-Uses batch yf.download() for fast ~45s scans across 200+ stocks.
+Signals: BUY + SELL + Trend Reversal / SL Hit alerts.
+Features:
+  - Auto-selects Today's Closed Candle (-1) for NSE after 15:35 IST / weekends, and -2 during live hours.
+  - Lazy-loads NSE fundamentals ONLY for stocks passing 1W technicals (~25-35s full scan).
 """
 
 import argparse
@@ -91,25 +93,44 @@ def calc_atr(df: pd.DataFrame, period: int = 14) -> pd.Series:
     return tr.ewm(alpha=1 / period, min_periods=period, adjust=False).mean()
 
 
-def passes_nse_liquidity(df_daily: pd.DataFrame, min_price: float, min_turnover_inr: float) -> bool:
+def get_daily_eval_offset(df_daily: Optional[pd.DataFrame], market: str, include_live: bool = False) -> int:
+    """
+    Returns -1 when the latest daily candle is already closed (or include_live=True),
+    and -2 when the latest daily candle is still forming live.
+    """
+    if include_live:
+        return -1
+    if market == "NSE" and df_daily is not None and not df_daily.empty:
+        now_ist = datetime.now(IST)
+        last_date = df_daily.index[-1].date()
+        is_weekend = now_ist.weekday() >= 5
+        after_close = now_ist.hour > 15 or (now_ist.hour == 15 and now_ist.minute >= 35)
+        if is_weekend or after_close or last_date < now_ist.date():
+            return -1
+    return -2
+
+
+def passes_nse_liquidity(
+    df_daily: pd.DataFrame, min_price: float, min_turnover_inr: float, eval_idx: int = -1
+) -> bool:
     """Filters out illiquid micro-cap / circuit-locked traps."""
     if df_daily is None or len(df_daily) < 22:
         return False
-    close = float(df_daily["Close"].iloc[-2])
+    close = float(df_daily["Close"].iloc[eval_idx])
     if close < min_price:
         return False
-    avg_turnover = float((df_daily["Close"] * df_daily["Volume"]).iloc[-22:-2].mean())
+    end_pos = len(df_daily) + eval_idx + 1 if eval_idx < 0 else eval_idx + 1
+    start_pos = max(0, end_pos - 20)
+    avg_turnover = float((df_daily["Close"] * df_daily["Volume"]).iloc[start_pos:end_pos].mean())
     return avg_turnover >= min_turnover_inr
 
 
 # ---------------------------------------------------------------------------
-# Signal Evaluation Engine (Zero Repainting: Evaluates Last Closed Candle)
+# Signal Evaluation Engine
 # ---------------------------------------------------------------------------
 
-def evaluate_swing_daily(df: pd.DataFrame) -> Optional[Dict]:
-    """
-    Swing (1D) BUY & SELL confirmation on last closed daily candle.
-    """
+def evaluate_swing_daily(df: pd.DataFrame, eval_idx: int = -2) -> Optional[Dict]:
+    """Swing (1D) BUY & SELL confirmation at eval_idx (-1 or -2)."""
     if df is None or len(df) < 210:
         return None
 
@@ -123,9 +144,9 @@ def evaluate_swing_daily(df: pd.DataFrame) -> Optional[Dict]:
     data["high20"] = data["High"].rolling(20).max().shift(1)
     data["low20"] = data["Low"].rolling(20).min().shift(1)
 
-    row = data.iloc[-2]
-    ema20_prev = float(data["ema20"].iloc[-5])
-    ts = str(data.index[-2])
+    row = data.iloc[eval_idx]
+    ema20_prev = float(data["ema20"].iloc[eval_idx - 3])
+    ts = str(data.index[eval_idx])[:10]
 
     if pd.isna(row["vol_avg20"]) or row["vol_avg20"] <= 0 or pd.isna(row["high20"]):
         return None
@@ -182,10 +203,10 @@ def evaluate_swing_daily(df: pd.DataFrame) -> Optional[Dict]:
     }
 
 
-def evaluate_long_term(df: pd.DataFrame, tf: str, fundamentals: Optional[Dict] = None) -> Optional[Dict]:
-    """
-    Long-Term (1w, 1m) Stage 2 BUY & Stage 4 SELL/Exit confirmation.
-    """
+def evaluate_long_term(
+    df: pd.DataFrame, tf: str, fundamentals: Optional[Dict] = None, eval_idx: int = -2
+) -> Optional[Dict]:
+    """Long-Term (1w, 1m) Stage 2 BUY & Stage 4 SELL/Exit confirmation."""
     if df is None or len(df) < 55:
         return None
 
@@ -195,9 +216,9 @@ def evaluate_long_term(df: pd.DataFrame, tf: str, fundamentals: Optional[Dict] =
     data["rsi"] = calc_rsi(data["Close"], 14)
     data["atr"] = calc_atr(data, 14)
 
-    row = data.iloc[-2]
-    ema20_prev = float(data["ema20"].iloc[-4])
-    ts = str(data.index[-2])
+    row = data.iloc[eval_idx]
+    ema20_prev = float(data["ema20"].iloc[eval_idx - 2])
+    ts = str(data.index[eval_idx])[:10]
 
     close = float(row["Close"])
     ema20, ema50 = float(row["ema20"]), float(row["ema50"])
@@ -252,10 +273,9 @@ def evaluate_early_boss(
     df_daily: pd.DataFrame,
     df_weekly: pd.DataFrame,
     df_monthly: pd.DataFrame,
+    daily_idx: int = -2,
 ) -> Optional[Dict]:
-    """
-    Early BOSS (Day-1 Momentum Breakout / Breakdown) across Daily + Weekly + Monthly.
-    """
+    """Early BOSS (Day-1 Momentum Breakout / Breakdown) across Daily + Weekly + Monthly."""
     if df_daily is None or df_weekly is None or df_monthly is None:
         return None
     if len(df_daily) < 30 or len(df_weekly) < 25 or len(df_monthly) < 25:
@@ -285,9 +305,9 @@ def evaluate_early_boss(
     d["atr"] = calc_atr(d, 14)
     d["vol_avg20"] = d["Volume"].rolling(20).mean()
 
-    row = d.iloc[-2]
-    prev = d.iloc[-3]
-    ts = str(d.index[-2])
+    row = d.iloc[daily_idx]
+    prev = d.iloc[daily_idx - 1]
+    ts = str(d.index[daily_idx])[:10]
 
     if pd.isna(row["bb_up"]) or pd.isna(prev["bb_up"]) or pd.isna(row["vol_avg20"]) or row["vol_avg20"] <= 0:
         return None
@@ -348,10 +368,8 @@ def evaluate_early_boss(
     }
 
 
-def check_trend_reversal(df: pd.DataFrame, tf: str, active: Dict) -> Optional[Dict]:
-    """
-    Checks if an active BUY or SELL signal has hit SL or confirmed a Trend Reversal (20 EMA cross).
-    """
+def check_trend_reversal(df: pd.DataFrame, tf: str, active: Dict, eval_idx: int = -2) -> Optional[Dict]:
+    """Checks if an active BUY or SELL signal has hit SL or confirmed a Trend Reversal (20 EMA cross)."""
     if df is None or len(df) < 25 or not active:
         return None
 
@@ -362,8 +380,8 @@ def check_trend_reversal(df: pd.DataFrame, tf: str, active: Dict) -> Optional[Di
     entry_ts = active.get("candle_ts", "")
 
     data = df.copy()
-    row = data.iloc[-2]
-    ts = str(data.index[-2])
+    row = data.iloc[eval_idx]
+    ts = str(data.index[eval_idx])[:10]
     if ts == entry_ts:
         return None
 
@@ -371,7 +389,7 @@ def check_trend_reversal(df: pd.DataFrame, tf: str, active: Dict) -> Optional[Di
     high = float(row["High"])
     low = float(row["Low"])
     data["ema20"] = calc_ema(data["Close"], 20)
-    ema20 = float(data["ema20"].iloc[-2])
+    ema20 = float(data["ema20"].iloc[eval_idx])
     reason = None
 
     if direction == "BUY":
@@ -403,7 +421,7 @@ def check_trend_reversal(df: pd.DataFrame, tf: str, active: Dict) -> Optional[Di
 
 
 # ---------------------------------------------------------------------------
-# Fast Batch Data Fetchers (yfinance Batch for NSE/Commodities, Binance REST for Crypto)
+# Fast Batch Data Fetchers
 # ---------------------------------------------------------------------------
 
 def fetch_binance_klines(symbol: str, tf: str) -> Optional[pd.DataFrame]:
@@ -436,7 +454,6 @@ def fetch_binance_klines(symbol: str, tf: str) -> Optional[pd.DataFrame]:
 
 
 def fetch_yfinance_batch(symbols: List[str], tf: str, batch_size: int = 50) -> Dict[str, pd.DataFrame]:
-    """Downloads OHLCV for many symbols in parallel chunks via yfinance."""
     result: Dict[str, pd.DataFrame] = {}
     if yf is None or not symbols:
         return result
@@ -578,7 +595,7 @@ def send_telegram(cfg: Dict, text: str) -> bool:
 
 
 # ---------------------------------------------------------------------------
-# Full Batch Scan Runner (Swing 1D + Long-Term 1W/1M + Early BOSS D+W+M)
+# Full Batch Scan Runner
 # ---------------------------------------------------------------------------
 
 def run_full_scan(cfg: Dict, state: Dict, fund_cache: Dict) -> int:
@@ -617,24 +634,27 @@ def run_full_scan(cfg: Dict, state: Dict, fund_cache: Dict) -> int:
     )
 
     def _get_df(market: str, sym: str, tf: str) -> Optional[pd.DataFrame]:
-        if market == "CRYPTO":
-            return crypto_data[tf].get(sym)
-        return yf_data[tf].get(sym)
+        return crypto_data[tf].get(sym) if market == "CRYPTO" else yf_data[tf].get(sym)
 
     for market, symbol in all_assets:
         df_d = _get_df(market, symbol, "1d")
         df_w = _get_df(market, symbol, "1w")
         df_m = _get_df(market, symbol, "1m")
+        d_idx = get_daily_eval_offset(df_d, market, include_live=False)
 
-        # Liquidity guard for NSE (keeps Small Caps safe from illiquid traps)
-        is_liquid_nse = market != "NSE" or passes_nse_liquidity(df_d, min_price, min_turnover)
+        is_liquid_nse = market != "NSE" or passes_nse_liquidity(df_d, min_price, min_turnover, eval_idx=d_idx)
 
-        # 1. Check Trend Reversal / SL Hit on any active signal first
-        for tf_key, df_ref in [("1d", df_d), ("1w", df_w), ("1m", df_m), ("EARLY-BOSS", df_d)]:
+        # 1. Check Trend Reversal / SL Hit on active signals
+        for tf_key, df_ref, idx_ref in [
+            ("1d", df_d, d_idx),
+            ("1w", df_w, -2),
+            ("1m", df_m, -2),
+            ("EARLY-BOSS", df_d, d_idx),
+        ]:
             pos_key = f"{symbol}|{tf_key}"
             if pos_key in active_map and df_ref is not None:
                 label_tf = "D+W+M" if tf_key == "EARLY-BOSS" else tf_key
-                rev_sig = check_trend_reversal(df_ref, label_tf, active_map[pos_key])
+                rev_sig = check_trend_reversal(df_ref, label_tf, active_map[pos_key], eval_idx=idx_ref)
                 if rev_sig:
                     send_telegram(cfg, format_telegram_message(prefix, market, symbol, rev_sig))
                     del active_map[pos_key]
@@ -644,12 +664,16 @@ def run_full_scan(cfg: Dict, state: Dict, fund_cache: Dict) -> int:
         if not is_liquid_nse:
             continue
 
-        # 2. Evaluate Swing (1d), Long-Term (1w, 1m), and Early BOSS (D+W+M)
+        # 2. Evaluate technicals first; lazy-load fundamentals ONLY for 1W technical winners
+        sig_1w = evaluate_long_term(df_w, "1w", None, eval_idx=-2)
+        if sig_1w and sig_1w["direction"] == "BUY" and market == "NSE" and settings.get("enable_fundamentals_on_longterm", True):
+            sig_1w = evaluate_long_term(df_w, "1w", get_nse_fundamentals(symbol, fund_cache), eval_idx=-2)
+
         candidates: List[Tuple[str, Optional[Dict]]] = [
-            ("1d", evaluate_swing_daily(df_d)),
-            ("1w", evaluate_long_term(df_w, "1w", get_nse_fundamentals(symbol, fund_cache) if market == "NSE" and settings.get("enable_fundamentals_on_longterm", True) else None)),
-            ("1m", evaluate_long_term(df_m, "1m", None)),
-            ("EARLY-BOSS", evaluate_early_boss(df_d, df_w, df_m)),
+            ("1d", evaluate_swing_daily(df_d, eval_idx=d_idx)),
+            ("1w", sig_1w),
+            ("1m", evaluate_long_term(df_m, "1m", None, eval_idx=-2)),
+            ("EARLY-BOSS", evaluate_early_boss(df_d, df_w, df_m, daily_idx=d_idx)),
         ]
 
         for tf_key, sig in candidates:
@@ -682,7 +706,6 @@ def run_full_scan(cfg: Dict, state: Dict, fund_cache: Dict) -> int:
 
 
 def run_self_test(cfg: Dict) -> None:
-    """Offline self-test for Swing, Long-Term, Early BOSS, Liquidity, and Trend Reversal."""
     log.info("Running offline indicator & signal self-test...")
 
     idx_d = pd.date_range("2025-11-01", periods=220, freq="B", tz=IST)
@@ -690,6 +713,7 @@ def run_self_test(cfg: Dict) -> None:
     close_d = 100.0 + np.cumsum(steps_d)
     close_d[-6:-2] -= 1.5
     close_d[-2] = np.max(close_d[-22:-2]) + 1.2
+    close_d[-1] = close_d[-2] + 0.5
     df_d = pd.DataFrame(
         {
             "Open": close_d - 0.5,
@@ -701,8 +725,10 @@ def run_self_test(cfg: Dict) -> None:
         index=idx_d,
     )
     df_d.iloc[-2, df_d.columns.get_loc("Volume")] = 1200000.0
-    assert passes_nse_liquidity(df_d, 50.0, 50000000.0)
-    sig_swing = evaluate_swing_daily(df_d)
+    df_d.iloc[-1, df_d.columns.get_loc("Volume")] = 1300000.0
+    assert passes_nse_liquidity(df_d, 50.0, 50000000.0, eval_idx=-1)
+    assert get_daily_eval_offset(df_d, "NSE", include_live=True) == -1
+    sig_swing = evaluate_swing_daily(df_d, eval_idx=-2)
     assert sig_swing is not None and sig_swing["direction"] == "BUY", f"Expected Swing BUY, got {sig_swing}"
 
     idx_w = pd.date_range("2024-01-05", periods=70, freq="W-FRI", tz=IST)
@@ -732,7 +758,7 @@ def run_self_test(cfg: Dict) -> None:
     m_up = np.linspace(60.0, 102.0, len(idx_eb_m))
     df_eb_m = pd.DataFrame({"Open": m_up - 0.5, "High": m_up + 1.0, "Low": m_up - 1.0, "Close": m_up, "Volume": np.full(len(idx_eb_m), 200000.0)}, index=idx_eb_m)
 
-    sig_eb = evaluate_early_boss(df_eb_d, df_eb_w, df_eb_m)
+    sig_eb = evaluate_early_boss(df_eb_d, df_eb_w, df_eb_m, daily_idx=-2)
     assert sig_eb is not None and sig_eb["direction"] == "BUY", f"Expected Early BOSS BUY, got {sig_eb}"
 
     df_rev = df_eb_d.copy()
@@ -740,7 +766,8 @@ def run_self_test(cfg: Dict) -> None:
     df_rev.iloc[-2, df_rev.columns.get_loc("Low")] = 97.5
     sig_rev = check_trend_reversal(
         df_rev, "D+W+M",
-        {"mode": "EARLY-BOSS", "direction": "BUY", "entry_price": sig_eb["price"], "sl": sig_eb["sl"], "candle_ts": "2026-11-01 00:00:00+05:30"},
+        {"mode": "EARLY-BOSS", "direction": "BUY", "entry_price": sig_eb["price"], "sl": sig_eb["sl"], "candle_ts": "2026-11-01"},
+        eval_idx=-2,
     )
     assert sig_rev is not None and sig_rev["direction"] == "REVERSAL", f"Expected REVERSAL, got {sig_rev}"
 
