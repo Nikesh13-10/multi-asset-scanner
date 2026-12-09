@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-Multi-Asset, Multi-Timeframe Trend Confirmation Scanner + Telegram Alerts
-Markets: Indian Stocks (NSE via yfinance), Commodities (Futures via yfinance), Crypto (Binance Public API)
-Timeframes: Intraday (5m, 10m, 15m, 30m, 1h), Swing (1d), Long-Term (1w, 1m)
-Signals: Both BUY (Long) and SELL (Short / Exit Warning) on confirmed closed candles.
-Designed to run lightweight & isolated on Android Termux alongside other strategies.
+Multi-Asset Swing, Long-Term & Early BOSS Scanner + Telegram Alerts
+Markets: ~200 Indian Stocks (Large/Mid/Liquid Small Cap NSE), 8 Commodities, 20 Crypto (Binance)
+Timeframes: Swing (1d), Long-Term (1w, 1m), Early BOSS (D+W+M)
+Signals: BUY + SELL + Trend Reversal / SL Hit alerts on confirmed closed candles.
+Uses batch yf.download() for fast ~45s scans across 200+ stocks.
 """
 
 import argparse
@@ -36,8 +36,11 @@ COMMODITY_LABELS = {
     "GC=F": "GOLD (COMEX)",
     "SI=F": "SILVER (COMEX)",
     "CL=F": "CRUDE OIL (WTI)",
+    "BZ=F": "BRENT CRUDE",
     "NG=F": "NATURAL GAS",
     "HG=F": "COPPER",
+    "PL=F": "PLATINUM",
+    "PA=F": "PALLADIUM",
 }
 
 logging.basicConfig(
@@ -49,19 +52,19 @@ log = logging.getLogger("multi_scanner")
 
 
 # ---------------------------------------------------------------------------
-# Pure Pandas / NumPy Technical Indicators (No TA-Lib C-build needed on Termux)
+# Pure Pandas / NumPy Technical Indicators
 # ---------------------------------------------------------------------------
 
 def calc_ema(series: pd.Series, span: int) -> pd.Series:
     return series.ewm(span=span, adjust=False).mean()
 
 
-def calc_bollinger_bands(close: pd.Series, period: int = 20, std_dev: float = 2.0) -> Tuple[pd.Series, pd.Series, pd.Series]:
+def calc_bollinger_bands(
+    close: pd.Series, period: int = 20, std_dev: float = 2.0
+) -> Tuple[pd.Series, pd.Series, pd.Series]:
     mid = close.rolling(period).mean()
     std = close.rolling(period).std(ddof=0)
-    upper = mid + std_dev * std
-    lower = mid - std_dev * std
-    return mid, upper, lower
+    return mid, mid + std_dev * std, mid - std_dev * std
 
 
 def calc_rsi(close: pd.Series, period: int = 14) -> pd.Series:
@@ -88,161 +91,24 @@ def calc_atr(df: pd.DataFrame, period: int = 14) -> pd.Series:
     return tr.ewm(alpha=1 / period, min_periods=period, adjust=False).mean()
 
 
-def calc_adx(df: pd.DataFrame, period: int = 14) -> pd.Series:
-    high = df["High"]
-    low = df["Low"]
-    up_move = high.diff()
-    down_move = -low.diff()
-
-    plus_dm = pd.Series(
-        np.where((up_move > down_move) & (up_move > 0), up_move, 0.0),
-        index=df.index,
-    )
-    minus_dm = pd.Series(
-        np.where((down_move > up_move) & (down_move > 0), down_move, 0.0),
-        index=df.index,
-    )
-
-    atr = calc_atr(df, period).replace(0, np.nan)
-    plus_di = 100.0 * (plus_dm.ewm(alpha=1 / period, min_periods=period, adjust=False).mean() / atr)
-    minus_di = 100.0 * (minus_dm.ewm(alpha=1 / period, min_periods=period, adjust=False).mean() / atr)
-
-    di_sum = (plus_di + minus_di).replace(0, np.nan)
-    dx = 100.0 * ((plus_di - minus_di).abs() / di_sum)
-    adx = dx.ewm(alpha=1 / period, min_periods=period, adjust=False).mean()
-    return adx.fillna(0.0)
-
-
-def calc_session_vwap(df: pd.DataFrame) -> pd.Series:
-    """Computes session-reset VWAP grouped by calendar date (IST)."""
-    typical_price = (df["High"] + df["Low"] + df["Close"]) / 3.0
-    vol = df["Volume"].fillna(0.0)
-    tp_vol = typical_price * vol
-
-    idx = df.index
-    if getattr(idx, "tz", None) is not None:
-        dates = idx.tz_convert(IST).date
-    else:
-        dates = idx.date
-
-    cum_tp_vol = tp_vol.groupby(dates).cumsum()
-    cum_vol = vol.groupby(dates).cumsum().replace(0, np.nan)
-    return cum_tp_vol / cum_vol
-
-
-def resample_5m_to_10m(df_5m: pd.DataFrame) -> pd.DataFrame:
-    """Resamples 5-minute OHLCV candles cleanly into 10-minute candles aligned to session start."""
-    if df_5m.empty:
-        return df_5m
-    agg = {
-        "Open": "first",
-        "High": "max",
-        "Low": "min",
-        "Close": "last",
-        "Volume": "sum",
-    }
-    return (
-        df_5m.resample("10min", origin="start", label="left", closed="left")
-        .agg(agg)
-        .dropna(subset=["Open", "Close"])
-    )
+def passes_nse_liquidity(df_daily: pd.DataFrame, min_price: float, min_turnover_inr: float) -> bool:
+    """Filters out illiquid micro-cap / circuit-locked traps."""
+    if df_daily is None or len(df_daily) < 22:
+        return False
+    close = float(df_daily["Close"].iloc[-2])
+    if close < min_price:
+        return False
+    avg_turnover = float((df_daily["Close"] * df_daily["Volume"]).iloc[-22:-2].mean())
+    return avg_turnover >= min_turnover_inr
 
 
 # ---------------------------------------------------------------------------
 # Signal Evaluation Engine (Zero Repainting: Evaluates Last Closed Candle)
 # ---------------------------------------------------------------------------
 
-def evaluate_intraday(df: pd.DataFrame, tf: str) -> Optional[Dict]:
-    """
-    Intraday (5m, 10m, 15m, 30m, 1h) BUY & SELL confirmation on last closed candle.
-    Rules:
-      - BUY:  Close > VWAP, EMA9 > EMA21 > EMA50, ADX > 22, 58 < RSI < 78, Vol >= 1.5x Avg20
-      - SELL: Close < VWAP, EMA9 < EMA21 < EMA50, ADX > 22, 22 < RSI < 42, Vol >= 1.5x Avg20
-    """
-    if df is None or len(df) < 60:
-        return None
-
-    data = df.copy()
-    data["ema9"] = calc_ema(data["Close"], 9)
-    data["ema21"] = calc_ema(data["Close"], 21)
-    data["ema50"] = calc_ema(data["Close"], 50)
-    data["rsi"] = calc_rsi(data["Close"], 14)
-    data["adx"] = calc_adx(data, 14)
-    data["atr"] = calc_atr(data, 14)
-    data["vwap"] = calc_session_vwap(data)
-    data["vol_avg20"] = data["Volume"].rolling(20).mean()
-
-    row = data.iloc[-2]  # Strictly last CLOSED candle
-    prev = data.iloc[-3]
-    ts = str(data.index[-2])
-
-    if pd.isna(row["vwap"]) or pd.isna(row["vol_avg20"]) or row["vol_avg20"] <= 0:
-        return None
-
-    close = float(row["Close"])
-    vwap = float(row["vwap"])
-    ema9, ema21, ema50 = float(row["ema9"]), float(row["ema21"]), float(row["ema50"])
-    rsi = float(row["rsi"])
-    adx = float(row["adx"])
-    atr = float(row["atr"])
-    vol_ratio = float(row["Volume"] / row["vol_avg20"])
-
-    buy_cond = (
-        close > vwap
-        and ema9 > ema21 > ema50
-        and adx > 22.0
-        and 58.0 < rsi < 78.0
-        and vol_ratio >= 1.5
-        and close > float(row["Open"])
-    )
-    sell_cond = (
-        close < vwap
-        and ema9 < ema21 < ema50
-        and adx > 22.0
-        and 22.0 < rsi < 42.0
-        and vol_ratio >= 1.5
-        and close < float(row["Open"])
-    )
-
-    if not buy_cond and not sell_cond:
-        return None
-
-    direction = "BUY" if buy_cond else "SELL"
-    sl = round(close - 1.5 * atr, 4) if direction == "BUY" else round(close + 1.5 * atr, 4)
-    risk = abs(close - sl)
-    target = round(close + 2.0 * risk, 4) if direction == "BUY" else round(close - 2.0 * risk, 4)
-
-    fresh_cross = (
-        (direction == "BUY" and float(prev["Close"]) <= float(prev["vwap"]))
-        or (direction == "SELL" and float(prev["Close"]) >= float(prev["vwap"]))
-    )
-
-    return {
-        "mode": "INTRADAY",
-        "timeframe": tf,
-        "direction": direction,
-        "candle_ts": ts,
-        "price": round(close, 4),
-        "sl": sl,
-        "target": target,
-        "rsi": round(rsi, 1),
-        "adx": round(adx, 1),
-        "vol_ratio": round(vol_ratio, 2),
-        "reason": (
-            f"VWAP {'Breakout' if fresh_cross else 'Aligned'} + EMA 9/21/50 Stack + "
-            f"ADX {adx:.1f} + RSI {rsi:.1f} + Vol {vol_ratio:.1f}x"
-        ),
-    }
-
-
 def evaluate_swing_daily(df: pd.DataFrame) -> Optional[Dict]:
     """
     Swing (1D) BUY & SELL confirmation on last closed daily candle.
-    Rules:
-      - BUY:  Close > EMA50 > EMA200, EMA20 rising, RSI 55-72, Vol >= 1.5x Avg20,
-              AND (20-day High breakout OR pullback within 2.5% of EMA20 with green candle)
-      - SELL: Close < EMA50 < EMA200, EMA20 falling, RSI 28-45, Vol >= 1.5x Avg20,
-              AND (20-day Low breakdown OR rejection within 2.5% of EMA20 with red candle)
     """
     if df is None or len(df) < 210:
         return None
@@ -311,7 +177,6 @@ def evaluate_swing_daily(df: pd.DataFrame) -> Optional[Dict]:
         "sl": sl,
         "target": target,
         "rsi": round(rsi, 1),
-        "adx": None,
         "vol_ratio": round(vol_ratio, 2),
         "reason": f"{setup_tag} + EMA 50/200 Aligned + RSI {rsi:.1f} + Vol {vol_ratio:.1f}x",
     }
@@ -320,9 +185,6 @@ def evaluate_swing_daily(df: pd.DataFrame) -> Optional[Dict]:
 def evaluate_long_term(df: pd.DataFrame, tf: str, fundamentals: Optional[Dict] = None) -> Optional[Dict]:
     """
     Long-Term (1w, 1m) Stage 2 BUY & Stage 4 SELL/Exit confirmation.
-    Rules:
-      - BUY:  Close > EMA20 > EMA50, EMA20 rising, RSI > 55 (+ Fundamental filter for NSE)
-      - SELL: Close < EMA20 < EMA50, EMA20 falling, RSI < 45 (Exit / Downtrend warning)
     """
     if df is None or len(df) < 55:
         return None
@@ -381,12 +243,9 @@ def evaluate_long_term(df: pd.DataFrame, tf: str, fundamentals: Optional[Dict] =
         "sl": sl,
         "target": target,
         "rsi": round(rsi, 1),
-        "adx": None,
         "vol_ratio": None,
         "reason": f"Stage {'2 Uptrend' if direction == 'BUY' else '4 Downtrend'} (EMA 20/50) + RSI {rsi:.1f}{fund_note}",
     }
-
-
 
 
 def evaluate_early_boss(
@@ -396,14 +255,6 @@ def evaluate_early_boss(
 ) -> Optional[Dict]:
     """
     Early BOSS (Day-1 Momentum Breakout / Breakdown) across Daily + Weekly + Monthly.
-    BUY:
-      - Monthly & Weekly: Close > 20 Mid-Band (rising) and RSI(14) > 55
-      - Daily (last closed): Fresh crossover above Upper BB(20,2), 55 <= RSI <= 68 (rising),
-        Volume >= 1.8x Avg20, Strong close in top 30% of candle range.
-    SELL:
-      - Monthly & Weekly: Close < 20 Mid-Band (falling) and RSI(14) < 45
-      - Daily (last closed): Fresh cross below Lower BB(20,2), 32 <= RSI <= 45 (falling),
-        Volume >= 1.8x Avg20, Strong close in bottom 30% of candle range.
     """
     if df_daily is None or df_weekly is None or df_monthly is None:
         return None
@@ -489,7 +340,6 @@ def evaluate_early_boss(
         "sl": sl,
         "target": target,
         "rsi": round(rsi, 1),
-        "adx": None,
         "vol_ratio": round(vol_ratio, 2),
         "reason": (
             f"Fresh Daily BB {'Breakout' if direction == 'BUY' else 'Breakdown'} + "
@@ -498,17 +348,14 @@ def evaluate_early_boss(
     }
 
 
-
-
 def check_trend_reversal(df: pd.DataFrame, tf: str, active: Dict) -> Optional[Dict]:
     """
-    Checks if an active BUY or SELL signal has hit SL or confirmed a Trend Reversal
-    on the latest closed candle.
+    Checks if an active BUY or SELL signal has hit SL or confirmed a Trend Reversal (20 EMA cross).
     """
     if df is None or len(df) < 25 or not active:
         return None
 
-    mode = active.get("mode", "INTRADAY")
+    mode = active.get("mode", "SWING")
     direction = active.get("direction")
     sl = float(active.get("sl", 0.0))
     entry_price = float(active.get("entry_price", 0.0))
@@ -518,42 +365,25 @@ def check_trend_reversal(df: pd.DataFrame, tf: str, active: Dict) -> Optional[Di
     row = data.iloc[-2]
     ts = str(data.index[-2])
     if ts == entry_ts:
-        return None  # Wait for a newer closed candle after entry
+        return None
 
     close = float(row["Close"])
     high = float(row["High"])
     low = float(row["Low"])
+    data["ema20"] = calc_ema(data["Close"], 20)
+    ema20 = float(data["ema20"].iloc[-2])
     reason = None
 
-    if mode == "INTRADAY":
-        data["ema9"] = calc_ema(data["Close"], 9)
-        data["ema21"] = calc_ema(data["Close"], 21)
-        data["vwap"] = calc_session_vwap(data)
-        r = data.iloc[-2]
-        if direction == "BUY":
-            if sl > 0 and low <= sl:
-                reason = f"SL Hit ({sl})"
-            elif not pd.isna(r["vwap"]) and close < float(r["vwap"]) and float(r["ema9"]) < float(r["ema21"]):
-                reason = "Trend Reversal (Close < VWAP + EMA 9 < EMA 21)"
-        elif direction == "SELL":
-            if sl > 0 and high >= sl:
-                reason = f"SL Hit ({sl})"
-            elif not pd.isna(r["vwap"]) and close > float(r["vwap"]) and float(r["ema9"]) > float(r["ema21"]):
-                reason = "Trend Reversal (Close > VWAP + EMA 9 > EMA 21)"
-    else:
-        # SWING, EARLY-BOSS, LONG-TERM
-        data["ema20"] = calc_ema(data["Close"], 20)
-        ema20 = float(data["ema20"].iloc[-2])
-        if direction == "BUY":
-            if sl > 0 and low <= sl:
-                reason = f"SL Hit ({sl})"
-            elif close < ema20:
-                reason = f"Trend Reversal (Close < 20 EMA {ema20:.2f})"
-        elif direction == "SELL":
-            if sl > 0 and high >= sl:
-                reason = f"SL Hit ({sl})"
-            elif close > ema20:
-                reason = f"Trend Reversal (Close > 20 EMA {ema20:.2f})"
+    if direction == "BUY":
+        if sl > 0 and low <= sl:
+            reason = f"SL Hit ({sl})"
+        elif close < ema20:
+            reason = f"Trend Reversal (Close < 20 EMA {ema20:.2f})"
+    elif direction == "SELL":
+        if sl > 0 and high >= sl:
+            reason = f"SL Hit ({sl})"
+        elif close > ema20:
+            reason = f"Trend Reversal (Close > 20 EMA {ema20:.2f})"
 
     if not reason:
         return None
@@ -573,28 +403,20 @@ def check_trend_reversal(df: pd.DataFrame, tf: str, active: Dict) -> Optional[Di
 
 
 # ---------------------------------------------------------------------------
-# Data Fetchers (Binance Public API for Crypto, yfinance for NSE & Commodities)
+# Fast Batch Data Fetchers (yfinance Batch for NSE/Commodities, Binance REST for Crypto)
 # ---------------------------------------------------------------------------
 
 def fetch_binance_klines(symbol: str, tf: str) -> Optional[pd.DataFrame]:
-    """Fetches real-time OHLCV candles from Binance Public REST API (no key needed)."""
-    tf_map = {
-        "5m": ("5m", 150),
-        "10m": ("5m", 260),
-        "15m": ("15m", 150),
-        "30m": ("30m", 150),
-        "1h": ("1h", 150),
-        "1d": ("1d", 260),
-        "1w": ("1w", 120),
-        "1m": ("1M", 80),
-    }
+    tf_map = {"1d": ("1d", 260), "1w": ("1w", 120), "1m": ("1M", 80)}
     if tf not in tf_map:
         return None
-
     interval, limit = tf_map[tf]
-    url = "https://api.binance.com/api/v3/klines"
     try:
-        resp = requests.get(url, params={"symbol": symbol, "interval": interval, "limit": limit}, timeout=10)
+        resp = requests.get(
+            "https://api.binance.com/api/v3/klines",
+            params={"symbol": symbol, "interval": interval, "limit": limit},
+            timeout=10,
+        )
         resp.raise_for_status()
         raw = resp.json()
         if not raw:
@@ -607,60 +429,65 @@ def fetch_binance_klines(symbol: str, tf: str) -> Optional[pd.DataFrame]:
             ],
         )
         df["open_time"] = pd.to_datetime(df["open_time"], unit="ms", utc=True)
-        df = df.set_index("open_time")[["Open", "High", "Low", "Close", "Volume"]].astype(float)
-        if tf == "10m":
-            df = resample_5m_to_10m(df)
-        return df
+        return df.set_index("open_time")[["Open", "High", "Low", "Close", "Volume"]].astype(float)
     except Exception as exc:
         log.warning("Binance fetch failed for %s (%s): %s", symbol, tf, exc)
         return None
 
 
-def fetch_yfinance_ohlcv(symbol: str, tf: str) -> Optional[pd.DataFrame]:
-    """Fetches OHLCV candles for NSE stocks and Commodities via yfinance."""
-    if yf is None:
-        log.error("yfinance not installed. Run: pip install yfinance")
-        return None
+def fetch_yfinance_batch(symbols: List[str], tf: str, batch_size: int = 50) -> Dict[str, pd.DataFrame]:
+    """Downloads OHLCV for many symbols in parallel chunks via yfinance."""
+    result: Dict[str, pd.DataFrame] = {}
+    if yf is None or not symbols:
+        return result
 
-    tf_map = {
-        "5m": ("5d", "5m"),
-        "10m": ("5d", "5m"),
-        "15m": ("15d", "15m"),
-        "30m": ("30d", "30m"),
-        "1h": ("60d", "60m"),
-        "1d": ("2y", "1d"),
-        "1w": ("5y", "1wk"),
-        "1m": ("10y", "1mo"),
-    }
+    tf_map = {"1d": ("2y", "1d"), "1w": ("5y", "1wk"), "1m": ("10y", "1mo")}
     if tf not in tf_map:
-        return None
-
+        return result
     period, interval = tf_map[tf]
-    try:
-        df = yf.download(symbol, period=period, interval=interval, progress=False, auto_adjust=False)
-        if df is None or df.empty:
-            return None
-        if isinstance(df.columns, pd.MultiIndex):
-            df.columns = df.columns.get_level_values(0)
-        needed = ["Open", "High", "Low", "Close", "Volume"]
-        if not all(col in df.columns for col in needed):
-            return None
-        df = df[needed].dropna()
-        if tf == "10m":
-            df = resample_5m_to_10m(df)
-        return df
-    except Exception as exc:
-        log.warning("yfinance fetch failed for %s (%s): %s", symbol, tf, exc)
-        return None
+    needed = ["Open", "High", "Low", "Close", "Volume"]
+
+    for i in range(0, len(symbols), batch_size):
+        chunk = symbols[i : i + batch_size]
+        try:
+            raw = yf.download(
+                tickers=chunk,
+                period=period,
+                interval=interval,
+                group_by="ticker",
+                threads=True,
+                progress=False,
+                auto_adjust=False,
+            )
+            if raw is None or raw.empty:
+                continue
+
+            if len(chunk) == 1 and not isinstance(raw.columns, pd.MultiIndex):
+                df = raw[needed].dropna()
+                if not df.empty:
+                    result[chunk[0]] = df
+                continue
+
+            level0 = set(raw.columns.get_level_values(0))
+            for sym in chunk:
+                if sym not in level0:
+                    continue
+                sub = raw[sym]
+                if all(c in sub.columns for c in needed):
+                    df = sub[needed].dropna()
+                    if not df.empty:
+                        result[sym] = df
+        except Exception as exc:
+            log.warning("Batch yfinance download failed (%s, chunk %d): %s", tf, i, exc)
+
+    return result
 
 
 def get_nse_fundamentals(symbol: str, cache: Dict) -> Optional[Dict]:
-    """Fetches and caches basic NSE fundamentals once per day."""
     today = datetime.now(IST).strftime("%Y-%m-%d")
     entry = cache.get(symbol)
     if entry and entry.get("date") == today:
         return entry.get("data")
-
     if yf is None:
         return None
     try:
@@ -675,13 +502,12 @@ def get_nse_fundamentals(symbol: str, cache: Dict) -> Optional[Dict]:
         }
         cache[symbol] = {"date": today, "data": data}
         return data
-    except Exception as exc:
-        log.debug("Fundamentals unavailable for %s: %s", symbol, exc)
+    except Exception:
         return None
 
 
 # ---------------------------------------------------------------------------
-# Telegram Delivery & State Management (Anti-Spam)
+# Telegram Delivery & State Management
 # ---------------------------------------------------------------------------
 
 def load_json(path: Path) -> Dict:
@@ -732,17 +558,18 @@ def format_telegram_message(prefix: str, market: str, symbol: str, sig: Dict) ->
 def send_telegram(cfg: Dict, text: str) -> bool:
     tg = cfg.get("telegram", {})
     if not tg.get("enabled", True):
-        log.info("[Telegram Disabled] %s", text.replace("\n", " | "))
         return True
     token = os.getenv("TELEGRAM_BOT_TOKEN") or tg.get("bot_token", "")
     chat_id = os.getenv("TELEGRAM_CHAT_ID") or tg.get("chat_id", "")
     if not token or "YOUR_TELEGRAM" in token or not chat_id or "YOUR_TELEGRAM" in chat_id:
-        log.warning("Telegram token/chat_id not configured. Printing alert:\n%s", text)
+        log.warning("Telegram token/chat_id not configured. Alert:\n%s", text)
         return False
-
-    url = f"https://api.telegram.org/bot{token}/sendMessage"
     try:
-        resp = requests.post(url, json={"chat_id": chat_id, "text": text}, timeout=10)
+        resp = requests.post(
+            f"https://api.telegram.org/bot{token}/sendMessage",
+            json={"chat_id": chat_id, "text": text},
+            timeout=10,
+        )
         resp.raise_for_status()
         return True
     except Exception as exc:
@@ -751,250 +578,113 @@ def send_telegram(cfg: Dict, text: str) -> bool:
 
 
 # ---------------------------------------------------------------------------
-# Market Hours & Scheduling Helpers
+# Full Batch Scan Runner (Swing 1D + Long-Term 1W/1M + Early BOSS D+W+M)
 # ---------------------------------------------------------------------------
 
-def is_nse_open(cfg: Dict, now_ist: datetime) -> bool:
-    if now_ist.weekday() >= 5:
-        return False
-    hrs = cfg["settings"]["nse_market_hours_ist"]
-    sh, sm = map(int, hrs["start"].split(":"))
-    eh, em = map(int, hrs["end"].split(":"))
-    start_dt = now_ist.replace(hour=sh, minute=sm, second=0, microsecond=0)
-    end_dt = now_ist.replace(hour=eh, minute=em, second=0, microsecond=0)
-    return start_dt <= now_ist <= end_dt
-
-
-def is_timeframe_due(tf: str, now_ist: datetime, last_runs: Dict[str, str]) -> bool:
-    """Triggers each timeframe once shortly after its candle closes."""
-    minute = now_ist.minute
-    hour = now_ist.hour
-    key = None
-
-    if tf == "5m" and minute % 5 == 0:
-        key = now_ist.strftime("%Y%m%d_%H%M")
-    elif tf == "10m" and minute % 10 == 0:
-        key = now_ist.strftime("%Y%m%d_%H%M")
-    elif tf == "15m" and minute % 15 == 0:
-        key = now_ist.strftime("%Y%m%d_%H%M")
-    elif tf == "30m" and minute % 30 == 0:
-        key = now_ist.strftime("%Y%m%d_%H%M")
-    elif tf == "1h" and minute == 1:
-        key = now_ist.strftime("%Y%m%d_%H")
-    elif tf in ("1d", "1w", "1m") and hour in (9, 15, 21) and minute == 40:
-        key = f"{now_ist.strftime('%Y%m%d_%H')}_{tf}"
-
-    if key is None:
-        return False
-    if last_runs.get(tf) == key:
-        return False
-    last_runs[tf] = key
-    return True
-
-
-# ---------------------------------------------------------------------------
-# Main Scanner Execution
-# ---------------------------------------------------------------------------
-
-def scan_timeframe(
-    cfg: Dict,
-    tf: str,
-    state: Dict,
-    fund_cache: Dict,
-    force_all_markets: bool = False,
-) -> int:
-    now_ist = datetime.now(IST)
+def run_full_scan(cfg: Dict, state: Dict, fund_cache: Dict) -> int:
     settings = cfg["settings"]
     watch = cfg["watchlists"]
-    delay = float(settings.get("request_delay_seconds", 0.4))
+    batch_size = int(settings.get("batch_size", 50))
+    min_price = float(settings.get("min_nse_price", 50.0))
+    min_turnover = float(settings.get("min_nse_avg_turnover_inr", 50000000))
     prefix = cfg["telegram"].get("alert_prefix", "[MULTI-SCANNER]")
+    active_map = state.setdefault("active_positions", {})
     alerts_sent = 0
 
-    is_intraday = tf in settings["timeframes"]["intraday"]
-    is_swing = tf in settings["timeframes"]["swing"]
-    is_long_term = tf in settings["timeframes"]["long_term"]
+    nse_syms = watch.get("stocks_nse", [])
+    comm_syms = watch.get("commodities", [])
+    crypto_syms = watch.get("crypto_binance", [])
+    yf_all = nse_syms + comm_syms
 
-    jobs: List[Tuple[str, str, str]] = []
+    log.info("Batch downloading D/W/M for %d NSE + %d Commodities...", len(nse_syms), len(comm_syms))
+    yf_data = {
+        "1d": fetch_yfinance_batch(yf_all, "1d", batch_size=batch_size),
+        "1w": fetch_yfinance_batch(yf_all, "1w", batch_size=batch_size),
+        "1m": fetch_yfinance_batch(yf_all, "1m", batch_size=batch_size),
+    }
 
-    if force_all_markets or not is_intraday or is_nse_open(cfg, now_ist):
-        for s in watch.get("stocks_nse", []):
-            jobs.append(("NSE", "yfinance", s))
+    crypto_data: Dict[str, Dict[str, Optional[pd.DataFrame]]] = {"1d": {}, "1w": {}, "1m": {}}
+    log.info("Fetching D/W/M for %d Crypto pairs...", len(crypto_syms))
+    for sym in crypto_syms:
+        for tf in ("1d", "1w", "1m"):
+            crypto_data[tf][sym] = fetch_binance_klines(sym, tf)
+            time.sleep(0.08)
 
-    if force_all_markets or now_ist.weekday() < 5:
-        for s in watch.get("commodities", []):
-            jobs.append(("COMMODITY", "yfinance", s))
+    all_assets: List[Tuple[str, str]] = (
+        [("NSE", s) for s in nse_syms]
+        + [("COMMODITY", s) for s in comm_syms]
+        + [("CRYPTO", s) for s in crypto_syms]
+    )
 
-    for s in watch.get("crypto_binance", []):
-        jobs.append(("CRYPTO", "binance", s))
+    def _get_df(market: str, sym: str, tf: str) -> Optional[pd.DataFrame]:
+        if market == "CRYPTO":
+            return crypto_data[tf].get(sym)
+        return yf_data[tf].get(sym)
 
-    log.info("Scanning %d assets on timeframe [%s]...", len(jobs), tf)
+    for market, symbol in all_assets:
+        df_d = _get_df(market, symbol, "1d")
+        df_w = _get_df(market, symbol, "1w")
+        df_m = _get_df(market, symbol, "1m")
 
-    for market, source, symbol in jobs:
-        df = fetch_binance_klines(symbol, tf) if source == "binance" else fetch_yfinance_ohlcv(symbol, tf)
-        time.sleep(delay)
-        if df is None or df.empty:
+        # Liquidity guard for NSE (keeps Small Caps safe from illiquid traps)
+        is_liquid_nse = market != "NSE" or passes_nse_liquidity(df_d, min_price, min_turnover)
+
+        # 1. Check Trend Reversal / SL Hit on any active signal first
+        for tf_key, df_ref in [("1d", df_d), ("1w", df_w), ("1m", df_m), ("EARLY-BOSS", df_d)]:
+            pos_key = f"{symbol}|{tf_key}"
+            if pos_key in active_map and df_ref is not None:
+                label_tf = "D+W+M" if tf_key == "EARLY-BOSS" else tf_key
+                rev_sig = check_trend_reversal(df_ref, label_tf, active_map[pos_key])
+                if rev_sig:
+                    send_telegram(cfg, format_telegram_message(prefix, market, symbol, rev_sig))
+                    del active_map[pos_key]
+                    alerts_sent += 1
+                    log.info("REVERSAL SENT: %s %s (%s)", symbol, tf_key, rev_sig["reason"])
+
+        if not is_liquid_nse:
             continue
 
-        active_map = state.setdefault("active_positions", {})
-        pos_key = f"{symbol}|{tf}"
-        if pos_key in active_map:
-            rev_sig = check_trend_reversal(df, tf, active_map[pos_key])
-            if rev_sig:
-                msg = format_telegram_message(prefix, market, symbol, rev_sig)
-                send_telegram(cfg, msg)
-                del active_map[pos_key]
-                alerts_sent += 1
-                log.info("REVERSAL ALERT SENT: %s %s @ %s (%s)", symbol, tf, rev_sig["price"], rev_sig["reason"])
+        # 2. Evaluate Swing (1d), Long-Term (1w, 1m), and Early BOSS (D+W+M)
+        candidates: List[Tuple[str, Optional[Dict]]] = [
+            ("1d", evaluate_swing_daily(df_d)),
+            ("1w", evaluate_long_term(df_w, "1w", get_nse_fundamentals(symbol, fund_cache) if market == "NSE" and settings.get("enable_fundamentals_on_longterm", True) else None)),
+            ("1m", evaluate_long_term(df_m, "1m", None)),
+            ("EARLY-BOSS", evaluate_early_boss(df_d, df_w, df_m)),
+        ]
 
-        sig = None
-        if is_intraday:
-            sig = evaluate_intraday(df, tf)
-        elif is_swing:
-            sig = evaluate_swing_daily(df)
-        elif is_long_term:
-            funds = None
-            if market == "NSE" and settings.get("enable_fundamentals_on_longterm", True):
-                funds = get_nse_fundamentals(symbol, fund_cache)
-            sig = evaluate_long_term(df, tf, funds)
+        for tf_key, sig in candidates:
+            if not sig:
+                continue
+            if sig["direction"] == "BUY" and not settings.get("enable_buy_alerts", True):
+                continue
+            if sig["direction"] == "SELL" and not settings.get("enable_sell_alerts", True):
+                continue
 
-        if not sig:
-            continue
+            dedup_key = f"{symbol}|{tf_key}|{sig['direction']}"
+            if state.get(dedup_key) == sig["candle_ts"]:
+                continue
 
-        if sig["direction"] == "BUY" and not settings.get("enable_buy_alerts", True):
-            continue
-        if sig["direction"] == "SELL" and not settings.get("enable_sell_alerts", True):
-            continue
-
-        dedup_key = f"{symbol}|{tf}|{sig['direction']}"
-        if state.get(dedup_key) == sig["candle_ts"]:
-            continue
-
-        msg = format_telegram_message(prefix, market, symbol, sig)
-        send_telegram(cfg, msg)
-        state[dedup_key] = sig["candle_ts"]
-        active_map[pos_key] = {
-            "mode": sig["mode"],
-            "direction": sig["direction"],
-            "entry_price": sig["price"],
-            "sl": sig["sl"],
-            "candle_ts": sig["candle_ts"],
-        }
-        alerts_sent += 1
-        log.info("ALERT SENT: %s %s %s @ %s", symbol, tf, sig["direction"], sig["price"])
+            send_telegram(cfg, format_telegram_message(prefix, market, symbol, sig))
+            state[dedup_key] = sig["candle_ts"]
+            active_map[f"{symbol}|{tf_key}"] = {
+                "mode": sig["mode"],
+                "direction": sig["direction"],
+                "entry_price": sig["price"],
+                "sl": sig["sl"],
+                "candle_ts": sig["candle_ts"],
+            }
+            alerts_sent += 1
+            log.info("ALERT SENT: %s %s %s @ %s", symbol, tf_key, sig["direction"], sig["price"])
 
     save_json(STATE_FILE, state)
     save_json(FUNDAMENTALS_CACHE_FILE, fund_cache)
     return alerts_sent
 
 
-def scan_early_boss(cfg: Dict, state: Dict) -> int:
-    """Runs the Triple-Timeframe Early BOSS (D+W+M) scanner across all watchlists."""
-    settings = cfg["settings"]
-    watch = cfg["watchlists"]
-    delay = float(settings.get("request_delay_seconds", 0.4))
-    prefix = cfg["telegram"].get("alert_prefix", "[MULTI-SCANNER]")
-    alerts_sent = 0
-
-    jobs: List[Tuple[str, str, str]] = (
-        [("NSE", "yfinance", s) for s in watch.get("stocks_nse", [])]
-        + [("COMMODITY", "yfinance", s) for s in watch.get("commodities", [])]
-        + [("CRYPTO", "binance", s) for s in watch.get("crypto_binance", [])]
-    )
-    log.info("Scanning %d assets for [EARLY-BOSS D+W+M]...", len(jobs))
-
-    for market, source, symbol in jobs:
-        fetcher = fetch_binance_klines if source == "binance" else fetch_yfinance_ohlcv
-        df_d = fetcher(symbol, "1d")
-        time.sleep(delay)
-        if df_d is None or df_d.empty:
-            continue
-        df_w = fetcher(symbol, "1w")
-        time.sleep(delay)
-        df_m = fetcher(symbol, "1m")
-        time.sleep(delay)
-
-        active_map = state.setdefault("active_positions", {})
-        pos_key = f"{symbol}|EARLY-BOSS"
-        if pos_key in active_map:
-            rev_sig = check_trend_reversal(df_d, "D+W+M", active_map[pos_key])
-            if rev_sig:
-                msg = format_telegram_message(prefix, market, symbol, rev_sig)
-                send_telegram(cfg, msg)
-                del active_map[pos_key]
-                alerts_sent += 1
-                log.info("EARLY-BOSS REVERSAL SENT: %s @ %s (%s)", symbol, rev_sig["price"], rev_sig["reason"])
-
-        sig = evaluate_early_boss(df_d, df_w, df_m)
-        if not sig:
-            continue
-        if sig["direction"] == "BUY" and not settings.get("enable_buy_alerts", True):
-            continue
-        if sig["direction"] == "SELL" and not settings.get("enable_sell_alerts", True):
-            continue
-
-        dedup_key = f"{symbol}|EARLY-BOSS|{sig['direction']}"
-        if state.get(dedup_key) == sig["candle_ts"]:
-            continue
-
-        msg = format_telegram_message(prefix, market, symbol, sig)
-        send_telegram(cfg, msg)
-        state[dedup_key] = sig["candle_ts"]
-        active_map[pos_key] = {
-            "mode": "EARLY-BOSS",
-            "direction": sig["direction"],
-            "entry_price": sig["price"],
-            "sl": sig["sl"],
-            "candle_ts": sig["candle_ts"],
-        }
-        alerts_sent += 1
-        log.info("EARLY-BOSS ALERT SENT: %s %s @ %s", symbol, sig["direction"], sig["price"])
-
-    save_json(STATE_FILE, state)
-    return alerts_sent
-
-
 def run_self_test(cfg: Dict) -> None:
-    """Verifies indicator math, 10m resampling, and Buy/Sell signal logic offline."""
+    """Offline self-test for Swing, Long-Term, Early BOSS, Liquidity, and Trend Reversal."""
     log.info("Running offline indicator & signal self-test...")
-    idx_5m = pd.date_range("2026-12-09 09:15", periods=160, freq="5min", tz=IST)
-    steps_up = np.where(np.arange(len(idx_5m)) % 3 == 0, -0.35, 0.40)
-    base_up = 100.0 + np.cumsum(steps_up)
-    base_up[-2] = base_up[-3] + 0.50
-    df_up = pd.DataFrame(
-        {
-            "Open": base_up - 0.15,
-            "High": base_up + 0.35,
-            "Low": base_up - 0.25,
-            "Close": base_up + 0.20,
-            "Volume": np.full(len(idx_5m), 1000.0),
-        },
-        index=idx_5m,
-    )
-    df_up.iloc[-2, df_up.columns.get_loc("Volume")] = 3000.0
-    df_10m = resample_5m_to_10m(df_up)
-    assert len(df_10m) == len(df_up) // 2, f"10m resampling mismatch: {len(df_10m)}"
 
-    sig_buy = evaluate_intraday(df_up, "5m")
-    assert sig_buy is not None and sig_buy["direction"] == "BUY", f"Expected BUY, got {sig_buy}"
-
-    steps_dn = np.where(np.arange(len(idx_5m)) % 3 == 0, 0.35, -0.40)
-    base_dn = 150.0 + np.cumsum(steps_dn)
-    base_dn[-2] = base_dn[-3] - 0.50
-    df_dn = pd.DataFrame(
-        {
-            "Open": base_dn + 0.15,
-            "High": base_dn + 0.25,
-            "Low": base_dn - 0.35,
-            "Close": base_dn - 0.20,
-            "Volume": np.full(len(idx_5m), 1000.0),
-        },
-        index=idx_5m,
-    )
-    df_dn.iloc[-2, df_dn.columns.get_loc("Volume")] = 3000.0
-    sig_sell = evaluate_intraday(df_dn, "5m")
-    assert sig_sell is not None and sig_sell["direction"] == "SELL", f"Expected SELL, got {sig_sell}"
-
-    # Swing Daily test (220 bars)
     idx_d = pd.date_range("2025-11-01", periods=220, freq="B", tz=IST)
     steps_d = np.where(np.arange(len(idx_d)) % 3 == 0, -0.60, 0.70)
     close_d = 100.0 + np.cumsum(steps_d)
@@ -1006,43 +696,30 @@ def run_self_test(cfg: Dict) -> None:
             "High": close_d + 1.0,
             "Low": close_d - 1.0,
             "Close": close_d,
-            "Volume": np.full(len(idx_d), 50000.0),
+            "Volume": np.full(len(idx_d), 500000.0),
         },
         index=idx_d,
     )
-    df_d.iloc[-2, df_d.columns.get_loc("Volume")] = 120000.0
+    df_d.iloc[-2, df_d.columns.get_loc("Volume")] = 1200000.0
+    assert passes_nse_liquidity(df_d, 50.0, 50000000.0)
     sig_swing = evaluate_swing_daily(df_d)
     assert sig_swing is not None and sig_swing["direction"] == "BUY", f"Expected Swing BUY, got {sig_swing}"
 
-    # Long-term Weekly test (70 bars)
     idx_w = pd.date_range("2024-01-05", periods=70, freq="W-FRI", tz=IST)
     close_w = np.linspace(100.0, 200.0, len(idx_w)) + np.sin(np.linspace(0, 10 * np.pi, len(idx_w))) * 2.0
     df_w = pd.DataFrame(
-        {
-            "Open": close_w - 1.0,
-            "High": close_w + 2.0,
-            "Low": close_w - 2.0,
-            "Close": close_w,
-            "Volume": np.full(len(idx_w), 200000.0),
-        },
+        {"Open": close_w - 1.0, "High": close_w + 2.0, "Low": close_w - 2.0, "Close": close_w, "Volume": np.full(len(idx_w), 200000.0)},
         index=idx_w,
     )
     sig_lt = evaluate_long_term(df_w, "1w", {"roe": 21.5, "debt_to_equity": 0.18, "revenue_growth": 18.2})
     assert sig_lt is not None and sig_lt["direction"] == "BUY", f"Expected LT BUY, got {sig_lt}"
 
-    # Early BOSS (D+W+M) BUY test
     idx_eb_d = pd.date_range("2026-09-01", periods=50, freq="B", tz=IST)
     flat_d = np.full(len(idx_eb_d), 100.0) + np.sin(np.linspace(0, 12 * np.pi, len(idx_eb_d))) * 0.8
     flat_d[-3] = 100.2
-    flat_d[-2] = 102.6  # Fresh Day-1 Upper BB breakout
+    flat_d[-2] = 102.6
     df_eb_d = pd.DataFrame(
-        {
-            "Open": flat_d - 0.3,
-            "High": flat_d + 0.15,
-            "Low": flat_d - 0.9,
-            "Close": flat_d,
-            "Volume": np.full(len(idx_eb_d), 10000.0),
-        },
+        {"Open": flat_d - 0.3, "High": flat_d + 0.15, "Low": flat_d - 0.9, "Close": flat_d, "Volume": np.full(len(idx_eb_d), 10000.0)},
         index=idx_eb_d,
     )
     df_eb_d.iloc[-2, df_eb_d.columns.get_loc("Volume")] = 25000.0
@@ -1058,31 +735,27 @@ def run_self_test(cfg: Dict) -> None:
     sig_eb = evaluate_early_boss(df_eb_d, df_eb_w, df_eb_m)
     assert sig_eb is not None and sig_eb["direction"] == "BUY", f"Expected Early BOSS BUY, got {sig_eb}"
 
-    # Trend Reversal / SL Hit test on Early BOSS active BUY
     df_rev = df_eb_d.copy()
     df_rev.iloc[-2, df_rev.columns.get_loc("Close")] = 98.0
     df_rev.iloc[-2, df_rev.columns.get_loc("Low")] = 97.5
-    active_mock = {
-        "mode": "EARLY-BOSS",
-        "direction": "BUY",
-        "entry_price": sig_eb["price"],
-        "sl": sig_eb["sl"],
-        "candle_ts": "2026-11-01 00:00:00+05:30",
-    }
-    sig_rev = check_trend_reversal(df_rev, "D+W+M", active_mock)
+    sig_rev = check_trend_reversal(
+        df_rev, "D+W+M",
+        {"mode": "EARLY-BOSS", "direction": "BUY", "entry_price": sig_eb["price"], "sl": sig_eb["sl"], "candle_ts": "2026-11-01 00:00:00+05:30"},
+    )
     assert sig_rev is not None and sig_rev["direction"] == "REVERSAL", f"Expected REVERSAL, got {sig_rev}"
 
-    sample_msg = format_telegram_message(cfg["telegram"]["alert_prefix"], "NSE", "RELIANCE.NS", sig_eb)
-    sample_rev = format_telegram_message(cfg["telegram"]["alert_prefix"], "NSE", "RELIANCE.NS", sig_rev)
-    log.info("ALL SELF-TESTS PASSED!\nSample Early-BOSS Alert:\n%s\n\nSample Reversal Alert:\n%s", sample_msg, sample_rev)
+    log.info(
+        "ALL SELF-TESTS PASSED!\nSample Early-BOSS Alert:\n%s\n\nSample Reversal Alert:\n%s",
+        format_telegram_message(cfg["telegram"]["alert_prefix"], "NSE", "CDSL.NS", sig_eb),
+        format_telegram_message(cfg["telegram"]["alert_prefix"], "NSE", "CDSL.NS", sig_rev),
+    )
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Multi-Asset Multi-Timeframe Scanner")
+    parser = argparse.ArgumentParser(description="Multi-Asset Swing, Long-Term & Early BOSS Scanner")
     parser.add_argument("--config", default=str(DEFAULT_CONFIG), help="Path to scanner_config.json")
-    parser.add_argument("--test", action="store_true", help="Run offline indicator & signal self-test")
-    parser.add_argument("--scan-now", action="store_true", help="Run one immediate scan across all timeframes + Early BOSS")
-    parser.add_argument("--early-boss-only", action="store_true", help="Run only the Early BOSS (D+W+M) scanner")
+    parser.add_argument("--test", action="store_true", help="Run offline self-test")
+    parser.add_argument("--scan-now", action="store_true", help="Run one immediate full batch scan")
     args = parser.parse_args()
 
     cfg_path = Path(args.config)
@@ -1091,58 +764,34 @@ def main() -> None:
         sys.exit(1)
 
     cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
-
     if args.test:
         run_self_test(cfg)
         return
 
     state = load_json(STATE_FILE)
     fund_cache = load_json(FUNDAMENTALS_CACHE_FILE)
-    all_tfs = (
-        cfg["settings"]["timeframes"]["intraday"]
-        + cfg["settings"]["timeframes"]["swing"]
-        + cfg["settings"]["timeframes"]["long_term"]
-    )
-
-    if args.early_boss_only:
-        total = scan_early_boss(cfg, state)
-        log.info("Early BOSS scan complete. Total new alerts: %d", total)
-        return
 
     if args.scan_now:
-        total = 0
-        for tf in all_tfs:
-            total += scan_timeframe(cfg, tf, state, fund_cache, force_all_markets=True)
-        total += scan_early_boss(cfg, state)
-        log.info("One-shot scan complete. Total new alerts: %d", total)
+        total = run_full_scan(cfg, state, fund_cache)
+        log.info("Batch scan complete. Total new alerts: %d", total)
         return
 
-    log.info("Multi-Asset Scanner started (Isolated Termux Mode). Timeframes: %s", ", ".join(all_tfs))
-    send_telegram(
-        cfg,
-        f"{cfg['telegram'].get('alert_prefix', '[MULTI-SCANNER]')} Scanner Started!\n"
-        f"Markets: NSE Stocks + Commodities + Crypto\n"
-        f"Timeframes: {', '.join(all_tfs)} (BUY + SELL)",
-    )
-
-    last_runs: Dict[str, str] = {}
-    poll_sec = int(cfg["settings"].get("poll_interval_seconds", 20))
-
+    log.info("Batch Scanner started (Swing 1D + Long-Term 1W/1M + Early BOSS D+W+M).")
+    last_slot = None
     while True:
         try:
             now_ist = datetime.now(IST)
-            if now_ist.second >= 12:
-                for tf in all_tfs:
-                    if is_timeframe_due(tf, now_ist, last_runs):
-                        scan_timeframe(cfg, tf, state, fund_cache, force_all_markets=False)
-                        if tf == "1d":
-                            scan_early_boss(cfg, state)
-            time.sleep(poll_sec)
+            if now_ist.hour in (9, 15, 21) and now_ist.minute == 40:
+                slot = now_ist.strftime("%Y%m%d_%H")
+                if slot != last_slot:
+                    last_slot = slot
+                    run_full_scan(cfg, state, fund_cache)
+            time.sleep(int(cfg["settings"].get("poll_interval_seconds", 60)))
         except KeyboardInterrupt:
-            log.info("Scanner stopped by user.")
+            log.info("Scanner stopped.")
             break
         except Exception as exc:
-            log.exception("Unexpected loop error: %s", exc)
+            log.exception("Loop error: %s", exc)
             time.sleep(15)
 
 
