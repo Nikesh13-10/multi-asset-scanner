@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
 Streamlit Dashboard: Early BOSS, Classic BOSS, Swing (1D) & Long-Term (1W/1M) Screener
-Covers ~200 NSE Stocks (Large, Mid, Liquid Small Cap), 8 Commodities, and 20 Crypto pairs.
-Uses fast batch downloading from multi_scanner.py (~35-55 seconds full market scan).
+Covers ~194 NSE Stocks (Large, Mid, Liquid Small Cap), 8 Commodities, and 20 Crypto pairs.
+Supports Auto Today's Closed Candle after 15:35 IST + Optional Live Candle toggle for 3:15 PM BTST.
 """
 
 import json
@@ -17,7 +17,7 @@ import streamlit as st
 import multi_scanner as ms
 
 st.set_page_config(
-    page_title="BOSS & Multi-Asset Screener (200+ Stocks)",
+    page_title="BOSS & Multi-Asset Screener (200+ Assets)",
     page_icon="🔥",
     layout="wide",
 )
@@ -40,35 +40,38 @@ def load_config() -> Dict:
     }
 
 
-def evaluate_classic_boss(df_d: pd.DataFrame, df_w: pd.DataFrame, df_m: pd.DataFrame) -> Dict | None:
+def evaluate_classic_boss(
+    df_d: pd.DataFrame, df_w: pd.DataFrame, df_m: pd.DataFrame, daily_idx: int = -2
+) -> Dict | None:
     if df_d is None or df_w is None or df_m is None:
         return None
     if len(df_d) < 30 or len(df_w) < 25 or len(df_m) < 25:
         return None
 
-    def _upper_check(df_tf: pd.DataFrame):
+    def _upper_check(df_tf: pd.DataFrame, idx: int):
         _, up, dn = ms.calc_bollinger_bands(df_tf["Close"], 20, 2.0)
         rsi = ms.calc_rsi(df_tf["Close"], 14)
-        c = float(df_tf["Close"].iloc[-2])
-        u = float(up.iloc[-2])
-        l = float(dn.iloc[-2])
-        r = float(rsi.iloc[-2])
+        c = float(df_tf["Close"].iloc[idx])
+        u = float(up.iloc[idx])
+        l = float(dn.iloc[idx])
+        r = float(rsi.iloc[idx])
         if pd.isna(u) or pd.isna(l):
             return False, False, 50.0
         return (c > u and r > 60.0), (c < l and r < 40.0), r
 
-    d_bull, d_bear, d_rsi = _upper_check(df_d)
-    w_bull, w_bear, w_rsi = _upper_check(df_w)
-    m_bull, m_bear, m_rsi = _upper_check(df_m)
+    d_bull, d_bear, d_rsi = _upper_check(df_d, daily_idx)
+    w_bull, w_bear, w_rsi = _upper_check(df_w, -2)
+    m_bull, m_bear, m_rsi = _upper_check(df_m, -2)
 
-    vol_avg = float(df_d["Volume"].rolling(20).mean().iloc[-2])
-    vol_now = float(df_d["Volume"].iloc[-2])
+    vol_avg = float(df_d["Volume"].rolling(20).mean().iloc[daily_idx])
+    vol_now = float(df_d["Volume"].iloc[daily_idx])
     if pd.isna(vol_avg) or vol_avg <= 0 or vol_now <= vol_avg:
         return None
 
     vol_ratio = round(vol_now / vol_avg, 2)
-    close = float(df_d["Close"].iloc[-2])
-    atr = float(ms.calc_atr(df_d, 14).iloc[-2])
+    close = float(df_d["Close"].iloc[daily_idx])
+    atr = float(ms.calc_atr(df_d, 14).iloc[daily_idx])
+    ts = str(df_d.index[daily_idx])[:10]
 
     if d_bull and w_bull and m_bull:
         sl = round(close - 1.5 * atr, 4)
@@ -76,7 +79,7 @@ def evaluate_classic_boss(df_d: pd.DataFrame, df_w: pd.DataFrame, df_m: pd.DataF
             "mode": "CLASSIC-BOSS",
             "timeframe": "D+W+M",
             "direction": "BUY",
-            "candle_ts": str(df_d.index[-2]),
+            "candle_ts": ts,
             "price": round(close, 4),
             "sl": sl,
             "target": round(close + 2.5 * (close - sl), 4),
@@ -90,7 +93,7 @@ def evaluate_classic_boss(df_d: pd.DataFrame, df_w: pd.DataFrame, df_m: pd.DataF
             "mode": "CLASSIC-BOSS",
             "timeframe": "D+W+M",
             "direction": "SELL",
-            "candle_ts": str(df_d.index[-2]),
+            "candle_ts": ts,
             "price": round(close, 4),
             "sl": sl,
             "target": round(close - 2.5 * (sl - close), 4),
@@ -128,7 +131,7 @@ def main() -> None:
     )
 
     with st.sidebar:
-        st.header("Screener Controls")
+        st.header("Scanner Controls")
         scanner_mode = st.radio(
             "Screener Mode",
             [
@@ -145,13 +148,14 @@ def main() -> None:
             default=["NSE Stocks", "Commodities", "Crypto"],
         )
         direction_filter = st.multiselect("Direction", ["BUY", "SELL"], default=["BUY", "SELL"])
+        include_live = st.checkbox("Include Today's Live Candle (3:15 PM BTST)", value=False)
         apply_liq = st.checkbox("Filter Illiquid NSE Stocks (Turnover >= ₹5 Cr)", value=True)
         extra_symbols = st.text_input("Extra Symbols (comma-separated, e.g. KPITTECH.NS, SUIUSDT)", "")
         send_tg = st.checkbox("Send matches to Telegram", value=False)
         run_btn = st.button("🚀 Run Batch Scan", type="primary", use_container_width=True)
 
     if not run_btn:
-        st.info("Select your mode and markets on the left, then click **🚀 Run Batch Scan** (~35-55 seconds for 200+ assets).")
+        st.info("Select your mode and markets on the left, then click **🚀 Run Batch Scan** (~25-40 seconds for 220+ assets).")
         return
 
     nse_list = list(watch.get("stocks_nse", [])) if "NSE Stocks" in markets_selected else []
@@ -200,21 +204,22 @@ def main() -> None:
         df_d = cr_d.get(symbol) if market == "CRYPTO" else yf_d.get(symbol)
         df_w = cr_w.get(symbol) if market == "CRYPTO" else yf_w.get(symbol)
         df_m = cr_m.get(symbol) if market == "CRYPTO" else yf_m.get(symbol)
+        d_idx = ms.get_daily_eval_offset(df_d, market, include_live=include_live)
 
-        if market == "NSE" and apply_liq and not ms.passes_nse_liquidity(df_d, min_price, min_turnover):
+        if market == "NSE" and apply_liq and not ms.passes_nse_liquidity(df_d, min_price, min_turnover, eval_idx=d_idx):
             continue
 
         sig = None
         if scanner_mode.startswith("🔥"):
-            sig = ms.evaluate_early_boss(df_d, df_w, df_m)
+            sig = ms.evaluate_early_boss(df_d, df_w, df_m, daily_idx=d_idx)
         elif scanner_mode.startswith("👑"):
-            sig = evaluate_classic_boss(df_d, df_w, df_m)
+            sig = evaluate_classic_boss(df_d, df_w, df_m, daily_idx=d_idx)
         elif "1D" in scanner_mode:
-            sig = ms.evaluate_swing_daily(df_d)
+            sig = ms.evaluate_swing_daily(df_d, eval_idx=d_idx)
         elif "1W" in scanner_mode:
-            sig = ms.evaluate_long_term(df_w, "1w", None)
+            sig = ms.evaluate_long_term(df_w, "1w", None, eval_idx=-2)
         elif "1M" in scanner_mode:
-            sig = ms.evaluate_long_term(df_m, "1m", None)
+            sig = ms.evaluate_long_term(df_m, "1m", None, eval_idx=-2)
 
         if sig and sig["direction"] in direction_filter:
             display_sym = ms.COMMODITY_LABELS.get(symbol, symbol.replace(".NS", ""))
@@ -238,7 +243,7 @@ def main() -> None:
                 send_telegram_from_ui(cfg, ms.format_telegram_message("[STREAMLIT-SCAN]", market, symbol, sig))
 
     if not results:
-        st.warning("No assets matched the selected criteria on the latest closed candle.")
+        st.warning("No assets matched the selected criteria on the evaluated candle.")
         return
 
     df_res = pd.DataFrame(results)
