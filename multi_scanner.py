@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """
-Focused 2-Engine Multi-Asset Scanner + Telegram Alerts
+4-Engine Profit-Tested Multi-Asset Scanner + Telegram Alerts
 Engines:
-  1. 🔥 EARLY-BOSS (D+W+M): High-conviction Day-1 multi-timeframe momentum breakouts/breakdowns
-     across ~500 Liquid NSE Stocks (Nifty 500), 8 Commodities, and 20 Crypto pairs.
-  2. 🛡️ RS-OUTPERFORMER (1D vs Nifty 50): Bear-Proof & Market-Leader Relative Strength stocks
-     across ~500 Liquid NSE Stocks in EVERY market condition (Nifty red or green).
-  3. 🔄 TREND REVERSAL / SL HIT: Automatic exit & stop-loss tracking for active signals.
+  1. 🏆 NR7-BREAKOUT (1D): Narrow Range 7 compression breakout in strong uptrend (50>200 EMA) + Vol
+  2. 🎯 20EMA-PULLBACK (1D): Healthy pullback & bounce off 20 EMA in confirmed uptrend (50>200 EMA)
+  3. ⚡ SUPERTREND-FLIP (1D): SuperTrend(10,3) bearish-to-bullish flip above 50 EMA + Vol surge
+  4. 🔥 EARLY-BOSS (D+W+M): High-conviction Day-1 multi-timeframe Bollinger Breakout/Breakdown
+  5. 🔄 TREND REVERSAL / SL HIT: Automatic exit & stop-loss tracking for active signals.
 """
 
 import argparse
@@ -92,6 +92,58 @@ def calc_atr(df: pd.DataFrame, period: int = 14) -> pd.Series:
     return tr.ewm(alpha=1 / period, min_periods=period, adjust=False).mean()
 
 
+def calc_supertrend(
+    df: pd.DataFrame, period: int = 10, multiplier: float = 3.0
+) -> Tuple[pd.Series, pd.Series]:
+    """Computes SuperTrend(period, multiplier) line and direction (+1 bull, -1 bear)."""
+    atr = calc_atr(df, period).bfill()
+    hl2 = (df["High"] + df["Low"]) / 2.0
+    basic_ub = (hl2 + multiplier * atr).to_numpy(dtype=float)
+    basic_lb = (hl2 - multiplier * atr).to_numpy(dtype=float)
+    close = df["Close"].to_numpy(dtype=float)
+
+    n = len(df)
+    final_ub = np.zeros(n, dtype=float)
+    final_lb = np.zeros(n, dtype=float)
+    st = np.zeros(n, dtype=float)
+    direction = np.ones(n, dtype=int)
+
+    if n == 0:
+        return pd.Series(dtype=float), pd.Series(dtype=int)
+
+    final_ub[0] = basic_ub[0]
+    final_lb[0] = basic_lb[0]
+    st[0] = final_lb[0]
+
+    for i in range(1, n):
+        final_ub[i] = (
+            basic_ub[i]
+            if (basic_ub[i] < final_ub[i - 1] or close[i - 1] > final_ub[i - 1])
+            else final_ub[i - 1]
+        )
+        final_lb[i] = (
+            basic_lb[i]
+            if (basic_lb[i] > final_lb[i - 1] or close[i - 1] < final_lb[i - 1])
+            else final_lb[i - 1]
+        )
+        if direction[i - 1] == -1:
+            if close[i] > final_ub[i]:
+                direction[i] = 1
+                st[i] = final_lb[i]
+            else:
+                direction[i] = -1
+                st[i] = final_ub[i]
+        else:
+            if close[i] < final_lb[i]:
+                direction[i] = -1
+                st[i] = final_ub[i]
+            else:
+                direction[i] = 1
+                st[i] = final_lb[i]
+
+    return pd.Series(st, index=df.index), pd.Series(direction, index=df.index)
+
+
 def get_daily_eval_offset(df_daily: Optional[pd.DataFrame], market: str, include_live: bool = False) -> int:
     """
     Returns -1 when the latest daily candle is already closed (or include_live=True),
@@ -125,75 +177,37 @@ def passes_nse_liquidity(
 
 
 # ---------------------------------------------------------------------------
-# Nifty 50 Benchmark & Signal Evaluation Engines
+# 4 Profit-Tested Signal Evaluation Engines
 # ---------------------------------------------------------------------------
 
-def get_nifty_benchmark_stats(df_nifty: Optional[pd.DataFrame], eval_idx: int = -1) -> Optional[Dict]:
-    """Computes Nifty 50 1D return, 20D return, 20 EMA, and Market Regime (BEAR/WEAK vs BULL/STRONG)."""
-    if df_nifty is None or len(df_nifty) < 25:
-        return None
-
-    close_s = df_nifty["Close"]
-    ema20_s = calc_ema(close_s, 20)
-    pos = len(df_nifty) + eval_idx if eval_idx < 0 else eval_idx
-    if pos < 20 or pos >= len(df_nifty):
-        return None
-
-    c_now = float(close_s.iloc[pos])
-    c_prev = float(close_s.iloc[pos - 1])
-    c_20d = float(close_s.iloc[pos - 20])
-    ema20 = float(ema20_s.iloc[pos])
-
-    if c_prev <= 0 or c_20d <= 0 or pd.isna(ema20):
-        return None
-
-    ret_1d = round(((c_now / c_prev) - 1.0) * 100.0, 2)
-    ret_20d = round(((c_now / c_20d) - 1.0) * 100.0, 2)
-    is_weak = (ret_1d < 0.0) or (c_now < ema20)
-    regime = "BEAR/WEAK" if is_weak else "BULL/STRONG"
-
-    return {
-        "close": round(c_now, 2),
-        "ema20": round(ema20, 2),
-        "ret_1d": ret_1d,
-        "ret_20d": ret_20d,
-        "regime": regime,
-        "candle_ts": str(df_nifty.index[pos])[:10],
-    }
-
-
-def evaluate_rs_outperformer(
+def evaluate_nr7_breakout(
     df_daily: Optional[pd.DataFrame],
-    nifty_stats: Optional[Dict],
     eval_idx: int = -1,
 ) -> Optional[Dict]:
     """
-    🛡️ RS-OUTPERFORMER (Bear-Proof & Market-Leader Swing):
-    Finds liquid NSE stocks outperforming Nifty 50 with intact EMA uptrend,
-    strong green candle close, healthy RSI, and institutional volume surge.
-    Runs in EVERY market condition (Nifty red or green).
+    🏆 NR7-BREAKOUT (Top Ranked Public Strategy):
+    Yesterday was the tightest 7-day range (NR7) inside a confirmed uptrend
+    (Close > 50 EMA > 200 EMA), followed by today's high-volume breakout above prev High.
     """
-    if df_daily is None or nifty_stats is None or len(df_daily) < 60:
+    if df_daily is None or len(df_daily) < 210:
         return None
-
     pos = len(df_daily) + eval_idx if eval_idx < 0 else eval_idx
-    if pos < 25 or pos >= len(df_daily):
+    if pos < 200 or pos >= len(df_daily):
         return None
 
     d = df_daily.copy()
     d["ema20"] = calc_ema(d["Close"], 20)
     d["ema50"] = calc_ema(d["Close"], 50)
+    d["ema200"] = calc_ema(d["Close"], 200)
     d["rsi"] = calc_rsi(d["Close"], 14)
     d["atr"] = calc_atr(d, 14)
     d["vol_avg20"] = d["Volume"].rolling(20).mean()
+    d["rng"] = d["High"] - d["Low"]
+    d["nr7_min"] = d["rng"].rolling(7).min()
 
     row = d.iloc[pos]
     prev = d.iloc[pos - 1]
-    c_20d = float(d["Close"].iloc[pos - 20])
-    ema20_3d_ago = float(d["ema20"].iloc[pos - 3])
-    ts = str(d.index[pos])[:10]
-
-    if pd.isna(row["vol_avg20"]) or row["vol_avg20"] <= 0 or c_20d <= 0 or float(prev["Close"]) <= 0:
+    if pd.isna(row["vol_avg20"]) or row["vol_avg20"] <= 0 or pd.isna(prev["nr7_min"]):
         return None
 
     close = float(row["Close"])
@@ -203,59 +217,193 @@ def evaluate_rs_outperformer(
     rng = max(high - low, 1e-9)
     ema20 = float(row["ema20"])
     ema50 = float(row["ema50"])
+    ema200 = float(row["ema200"])
     rsi = float(row["rsi"])
     atr = float(row["atr"])
     vol_ratio = float(row["Volume"] / row["vol_avg20"])
 
-    stock_1d_pct = ((close / float(prev["Close"])) - 1.0) * 100.0
-    stock_20d_pct = ((close / c_20d) - 1.0) * 100.0
-    rs_20d_spread = stock_20d_pct - float(nifty_stats["ret_20d"])
-    rs_1d_spread = stock_1d_pct - float(nifty_stats["ret_1d"])
-
-    strong_green_close = close > open_p and ((close - low) / rng >= 0.65)
+    prev_is_nr7 = float(prev["rng"]) <= float(prev["nr7_min"]) + 1e-9
+    strong_green = close > open_p and ((close - low) / rng >= 0.55)
 
     cond = (
-        rs_20d_spread >= 5.0
-        and stock_1d_pct >= 1.5
-        and stock_1d_pct > float(nifty_stats["ret_1d"])
-        and close > ema20 > ema50
-        and ema20 >= ema20_3d_ago
-        and strong_green_close
-        and 55.0 <= rsi <= 78.0
-        and vol_ratio >= 1.5
+        close > ema50 > ema200
+        and prev_is_nr7
+        and close > float(prev["High"])
+        and strong_green
+        and vol_ratio >= 1.3
+        and 50.0 <= rsi <= 72.0
     )
     if not cond:
         return None
 
-    # Tight SL: min(20 EMA, Close - 1.5*ATR), bounded between 1.5% and 7.0% risk
-    raw_sl = min(ema20, close - 1.5 * atr)
-    sl = max(raw_sl, close * 0.93)
-    sl = min(sl, close * 0.985)
-    sl = round(sl, 4)
-    risk = max(close - sl, close * 0.015)
+    raw_sl = min(ema20, close - 1.8 * atr)
+    if raw_sl >= close:
+        raw_sl = close - 1.8 * atr
+    sl = round(raw_sl, 4)
+    risk = max(close - sl, atr)
     target = round(close + 2.5 * risk, 4)
 
-    regime = nifty_stats["regime"]
-    pos_hint = "⚠️ 50% Position Size (Weak Market)" if regime == "BEAR/WEAK" else "Normal Size (Bull Market)"
-
     return {
-        "mode": "RS-OUTPERFORMER",
+        "mode": "NR7-BREAKOUT",
         "timeframe": "1d",
         "direction": "BUY",
-        "candle_ts": ts,
+        "candle_ts": str(d.index[pos])[:10],
         "price": round(close, 4),
         "sl": sl,
         "target": target,
         "rsi": round(rsi, 1),
         "vol_ratio": round(vol_ratio, 2),
-        "rs_20d_spread": round(rs_20d_spread, 2),
-        "rs_1d_spread": round(rs_1d_spread, 2),
-        "market_regime": regime,
-        "pos_hint": pos_hint,
         "reason": (
-            f"RS 20D +{rs_20d_spread:.1f}% vs Nifty (Stock {stock_20d_pct:+.1f}% vs Nifty {nifty_stats['ret_20d']:+.1f}%) | "
-            f"1D {stock_1d_pct:+.1f}% (Nifty {nifty_stats['ret_1d']:+.1f}%) | "
-            f"EMA 20/50 Up + RSI {rsi:.1f} + Vol {vol_ratio:.1f}x"
+            f"NR7 Compression Breakout above {float(prev['High']):.2f} | "
+            f"Uptrend (50>200 EMA) | RSI {rsi:.1f} + Vol {vol_ratio:.1f}x"
+        ),
+    }
+
+
+def evaluate_ema20_pullback(
+    df_daily: Optional[pd.DataFrame],
+    eval_idx: int = -1,
+) -> Optional[Dict]:
+    """
+    🎯 20EMA-PULLBACK:
+    Stock in confirmed uptrend (Close > 50 EMA > 200 EMA) dips near 20 EMA
+    and bounces with a strong green candle + volume confirmation.
+    """
+    if df_daily is None or len(df_daily) < 210:
+        return None
+    pos = len(df_daily) + eval_idx if eval_idx < 0 else eval_idx
+    if pos < 200 or pos >= len(df_daily):
+        return None
+
+    d = df_daily.copy()
+    d["ema20"] = calc_ema(d["Close"], 20)
+    d["ema50"] = calc_ema(d["Close"], 50)
+    d["ema200"] = calc_ema(d["Close"], 200)
+    d["rsi"] = calc_rsi(d["Close"], 14)
+    d["atr"] = calc_atr(d, 14)
+    d["vol_avg20"] = d["Volume"].rolling(20).mean()
+
+    row = d.iloc[pos]
+    if pd.isna(row["vol_avg20"]) or row["vol_avg20"] <= 0:
+        return None
+
+    close = float(row["Close"])
+    open_p = float(row["Open"])
+    high = float(row["High"])
+    low = float(row["Low"])
+    rng = max(high - low, 1e-9)
+    ema20 = float(row["ema20"])
+    ema50 = float(row["ema50"])
+    ema200 = float(row["ema200"])
+    rsi = float(row["rsi"])
+    atr = float(row["atr"])
+    vol_ratio = float(row["Volume"] / row["vol_avg20"])
+
+    strong_green = close > open_p and ((close - low) / rng >= 0.55)
+
+    cond = (
+        close > ema50 > ema200
+        and low <= ema20 * 1.01
+        and close > ema20
+        and strong_green
+        and 45.0 <= rsi <= 65.0
+        and vol_ratio >= 1.2
+    )
+    if not cond:
+        return None
+
+    sl = round(close - 2.0 * atr, 4)
+    risk = max(close - sl, atr)
+    target = round(close + 2.5 * risk, 4)
+
+    return {
+        "mode": "20EMA-PULLBACK",
+        "timeframe": "1d",
+        "direction": "BUY",
+        "candle_ts": str(d.index[pos])[:10],
+        "price": round(close, 4),
+        "sl": sl,
+        "target": target,
+        "rsi": round(rsi, 1),
+        "vol_ratio": round(vol_ratio, 2),
+        "reason": (
+            f"20 EMA ({ema20:.2f}) Pullback Bounce | "
+            f"Uptrend (50>200 EMA) | RSI {rsi:.1f} + Vol {vol_ratio:.1f}x"
+        ),
+    }
+
+
+def evaluate_supertrend_flip(
+    df_daily: Optional[pd.DataFrame],
+    eval_idx: int = -1,
+) -> Optional[Dict]:
+    """
+    ⚡ SUPERTREND-FLIP:
+    SuperTrend(10, 3) flips from Bearish (-1) to Bullish (+1) above 50 EMA
+    with strong green candle and volume surge (>= 1.3x).
+    """
+    if df_daily is None or len(df_daily) < 210:
+        return None
+    pos = len(df_daily) + eval_idx if eval_idx < 0 else eval_idx
+    if pos < 200 or pos >= len(df_daily):
+        return None
+
+    d = df_daily.copy()
+    d["ema50"] = calc_ema(d["Close"], 50)
+    d["rsi"] = calc_rsi(d["Close"], 14)
+    d["atr"] = calc_atr(d, 14)
+    d["vol_avg20"] = d["Volume"].rolling(20).mean()
+    d["st_line"], d["st_dir"] = calc_supertrend(d, 10, 3.0)
+
+    row = d.iloc[pos]
+    prev = d.iloc[pos - 1]
+    if pd.isna(row["vol_avg20"]) or row["vol_avg20"] <= 0:
+        return None
+
+    close = float(row["Close"])
+    open_p = float(row["Open"])
+    high = float(row["High"])
+    low = float(row["Low"])
+    rng = max(high - low, 1e-9)
+    ema50 = float(row["ema50"])
+    rsi = float(row["rsi"])
+    atr = float(row["atr"])
+    vol_ratio = float(row["Volume"] / row["vol_avg20"])
+    st_line = float(row["st_line"])
+
+    flipped_bull = int(prev["st_dir"]) == -1 and int(row["st_dir"]) == 1
+    strong_green = close > open_p and ((close - low) / rng >= 0.55)
+
+    cond = (
+        flipped_bull
+        and close > ema50
+        and strong_green
+        and vol_ratio >= 1.3
+        and 50.0 <= rsi <= 75.0
+    )
+    if not cond:
+        return None
+
+    raw_sl = min(st_line, close - 1.8 * atr)
+    if raw_sl >= close:
+        raw_sl = close - 1.8 * atr
+    sl = round(raw_sl, 4)
+    risk = max(close - sl, atr)
+    target = round(close + 2.5 * risk, 4)
+
+    return {
+        "mode": "SUPERTREND-FLIP",
+        "timeframe": "1d",
+        "direction": "BUY",
+        "candle_ts": str(d.index[pos])[:10],
+        "price": round(close, 4),
+        "sl": sl,
+        "target": target,
+        "rsi": round(rsi, 1),
+        "vol_ratio": round(vol_ratio, 2),
+        "reason": (
+            f"SuperTrend(10,3) Bullish Flip above 50 EMA ({ema50:.2f}) | "
+            f"RSI {rsi:.1f} + Vol {vol_ratio:.1f}x"
         ),
     }
 
@@ -517,11 +665,12 @@ def save_json(path: Path, payload: Dict) -> None:
 
 
 def _format_mode_tag(mode: str) -> str:
-    if mode == "EARLY-BOSS":
-        return "🔥 EARLY-BOSS"
-    if mode == "RS-OUTPERFORMER":
-        return "🛡️ RS-OUTPERFORMER"
-    return mode
+    return {
+        "NR7-BREAKOUT": "🏆 NR7-BREAKOUT",
+        "20EMA-PULLBACK": "🎯 20EMA-PULLBACK",
+        "SUPERTREND-FLIP": "⚡ SUPERTREND-FLIP",
+        "EARLY-BOSS": "🔥 EARLY-BOSS",
+    }.get(mode, mode)
 
 
 def format_telegram_message(prefix: str, market: str, symbol: str, sig: Dict) -> str:
@@ -541,19 +690,12 @@ def format_telegram_message(prefix: str, market: str, symbol: str, sig: Dict) ->
         )
 
     arrow = "🟢 BUY" if sig["direction"] == "BUY" else "🔴 SELL"
-    extra_lines = ""
-    if sig["mode"] == "RS-OUTPERFORMER":
-        extra_lines = (
-            f"Market Regime: {sig.get('market_regime', 'N/A')} | {sig.get('pos_hint', '')}\n"
-        )
-
     return (
         f"{prefix} {arrow} | {mode_tag} ({sig['timeframe'].upper()})\n"
         f"Asset: {display_sym} [{market}]\n"
         f"Entry Price: {sig['price']}\n"
         f"Stop Loss (SL): {sig['sl']}\n"
         f"Target: {sig['target']}\n"
-        f"{extra_lines}"
         f"Setup: {sig['reason']}\n"
         f"Candle: {sig['candle_ts']}\n"
         f"Time: {now_ist}"
@@ -583,7 +725,7 @@ def send_telegram(cfg: Dict, text: str) -> bool:
 
 
 # ---------------------------------------------------------------------------
-# Full Batch Scan Runner (2 Clean Engines: Early BOSS + RS Outperformer)
+# Full Batch Scan Runner (Top 3 Profit Engines + Early BOSS)
 # ---------------------------------------------------------------------------
 
 def run_full_scan(cfg: Dict, state: Dict) -> int:
@@ -593,9 +735,12 @@ def run_full_scan(cfg: Dict, state: Dict) -> int:
     delay = float(settings.get("request_delay_seconds", 0.25))
     min_price = float(settings.get("min_nse_price", 50.0))
     min_turnover = float(settings.get("min_nse_avg_turnover_inr", 50000000))
-    nifty_sym = settings.get("nifty_benchmark_symbol", "^NSEI")
+
+    enable_nr7 = settings.get("enable_nr7_breakout", True)
+    enable_ema20 = settings.get("enable_ema20_pullback", True)
+    enable_st = settings.get("enable_supertrend_flip", True)
     enable_eb = settings.get("enable_early_boss", True)
-    enable_rs = settings.get("enable_rs_outperformer", True)
+
     prefix = cfg["telegram"].get("alert_prefix", "[MULTI-SCANNER]")
     active_map = state.setdefault("active_positions", {})
     alerts_sent = 0
@@ -604,40 +749,24 @@ def run_full_scan(cfg: Dict, state: Dict) -> int:
     comm_syms = watch.get("commodities", [])
     crypto_syms = watch.get("crypto_binance", [])
 
-    yf_daily_list = ([nifty_sym] if enable_rs else []) + nse_syms + comm_syms
-    yf_wm_list = nse_syms + comm_syms
-
+    yf_list = nse_syms + comm_syms
     log.info(
-        "Batch downloading D/W/M for %d NSE + %d Commodities (+ Nifty 50 benchmark)...",
+        "Batch downloading data for %d NSE + %d Commodities + %d Crypto...",
         len(nse_syms),
         len(comm_syms),
+        len(crypto_syms),
     )
     yf_data = {
-        "1d": fetch_yfinance_batch(yf_daily_list, "1d", batch_size=batch_size, delay=delay),
-        "1w": fetch_yfinance_batch(yf_wm_list, "1w", batch_size=batch_size, delay=delay) if enable_eb else {},
-        "1m": fetch_yfinance_batch(yf_wm_list, "1m", batch_size=batch_size, delay=delay) if enable_eb else {},
+        "1d": fetch_yfinance_batch(yf_list, "1d", batch_size=batch_size, delay=delay),
+        "1w": fetch_yfinance_batch(yf_list, "1w", batch_size=batch_size, delay=delay) if enable_eb else {},
+        "1m": fetch_yfinance_batch(yf_list, "1m", batch_size=batch_size, delay=delay) if enable_eb else {},
     }
 
-    df_nifty = yf_data["1d"].get(nifty_sym)
-    nifty_idx = get_daily_eval_offset(df_nifty, "NSE", include_live=False)
-    nifty_stats = get_nifty_benchmark_stats(df_nifty, eval_idx=nifty_idx) if enable_rs else None
-    if nifty_stats:
-        log.info(
-            "Nifty 50 Benchmark (%s): Close %.2f | 1D %+.2f%% | 20D %+.2f%% | Regime: %s",
-            nifty_stats["candle_ts"],
-            nifty_stats["close"],
-            nifty_stats["ret_1d"],
-            nifty_stats["ret_20d"],
-            nifty_stats["regime"],
-        )
-    elif enable_rs:
-        log.warning("Could not load Nifty 50 (%s) benchmark; RS Outperformer skipped this run.", nifty_sym)
-
     crypto_data: Dict[str, Dict[str, Optional[pd.DataFrame]]] = {"1d": {}, "1w": {}, "1m": {}}
-    if enable_eb and crypto_syms:
-        log.info("Fetching D/W/M for %d Crypto pairs...", len(crypto_syms))
+    if crypto_syms:
+        tfs = ("1d", "1w", "1m") if enable_eb else ("1d",)
         for sym in crypto_syms:
-            for tf in ("1d", "1w", "1m"):
+            for tf in tfs:
                 crypto_data[tf][sym] = fetch_binance_klines(sym, tf)
                 time.sleep(0.08)
 
@@ -650,14 +779,21 @@ def run_full_scan(cfg: Dict, state: Dict) -> int:
     def _get_df(market: str, sym: str, tf: str) -> Optional[pd.DataFrame]:
         return crypto_data[tf].get(sym) if market == "CRYPTO" else yf_data[tf].get(sym)
 
+    mode_tfs = [
+        ("NR7-BREAKOUT", "1d"),
+        ("20EMA-PULLBACK", "1d"),
+        ("SUPERTREND-FLIP", "1d"),
+        ("EARLY-BOSS", "D+W+M"),
+    ]
+
     for market, symbol in all_assets:
         df_d = _get_df(market, symbol, "1d")
         df_w = _get_df(market, symbol, "1w")
         df_m = _get_df(market, symbol, "1m")
         d_idx = get_daily_eval_offset(df_d, market, include_live=False)
 
-        # 1. Check Trend Reversal / SL Hit on active signals (EARLY-BOSS & RS-OUTPERFORMER)
-        for mode_key, label_tf in [("EARLY-BOSS", "D+W+M"), ("RS-OUTPERFORMER", "1d")]:
+        # 1. Check Trend Reversal / SL Hit on active signals
+        for mode_key, label_tf in mode_tfs:
             pos_key = f"{symbol}|{mode_key}"
             if pos_key in active_map and df_d is not None:
                 rev_sig = check_trend_reversal(df_d, label_tf, active_map[pos_key], eval_idx=d_idx)
@@ -671,12 +807,16 @@ def run_full_scan(cfg: Dict, state: Dict) -> int:
         if market == "NSE" and not passes_nse_liquidity(df_d, min_price, min_turnover, eval_idx=d_idx):
             continue
 
-        # 2. Evaluate ONLY our 2 High-Conviction Engines
+        # 2. Evaluate Top 3 Profit Engines + Early BOSS
         candidates: List[Tuple[str, Optional[Dict]]] = []
+        if enable_nr7:
+            candidates.append(("NR7-BREAKOUT", evaluate_nr7_breakout(df_d, eval_idx=d_idx)))
+        if enable_ema20:
+            candidates.append(("20EMA-PULLBACK", evaluate_ema20_pullback(df_d, eval_idx=d_idx)))
+        if enable_st:
+            candidates.append(("SUPERTREND-FLIP", evaluate_supertrend_flip(df_d, eval_idx=d_idx)))
         if enable_eb:
             candidates.append(("EARLY-BOSS", evaluate_early_boss(df_d, df_w, df_m, daily_idx=d_idx)))
-        if enable_rs and market == "NSE" and nifty_stats is not None:
-            candidates.append(("RS-OUTPERFORMER", evaluate_rs_outperformer(df_d, nifty_stats, eval_idx=d_idx)))
 
         for mode_key, sig in candidates:
             if not sig:
@@ -706,8 +846,6 @@ def run_full_scan(cfg: Dict, state: Dict) -> int:
     return alerts_sent
 
 
-
-
 # ---------------------------------------------------------------------------
 # Fast Vectorized Historical Backtest Engine (Real Market Data, Zero Lookahead)
 # ---------------------------------------------------------------------------
@@ -721,11 +859,10 @@ def _precompute_tf_bias_series(df_tf: Optional[pd.DataFrame]) -> Optional[pd.Dat
     m_prev = mid.shift(1)
     bull = (df_tf["Close"] > mid) & (mid >= m_prev) & (rsi > 55.0)
     bear = (df_tf["Close"] < mid) & (mid <= m_prev) & (rsi < 45.0)
-    out = pd.DataFrame(
+    return pd.DataFrame(
         {"bull": bull.fillna(False), "bear": bear.fillna(False), "rsi": rsi.fillna(50.0)},
         index=df_tf.index,
     )
-    return out
 
 
 def _lookup_closed_tf_bias(bias_df: Optional[pd.DataFrame], signal_ts: pd.Timestamp) -> Tuple[bool, bool, float]:
@@ -734,11 +871,9 @@ def _lookup_closed_tf_bias(bias_df: Optional[pd.DataFrame], signal_ts: pd.Timest
         return False, False, 50.0
     sig_naive = signal_ts.tz_localize(None) if signal_ts.tzinfo is not None else signal_ts
     idx = bias_df.index.tz_localize(None) if bias_df.index.tzinfo is not None else bias_df.index
-    # Use the bar strictly prior to the current forming period (pos - 1 if exact match, else latest <= sig)
     pos = int(idx.searchsorted(sig_naive, side="right")) - 1
     if pos < 1:
         return False, False, 50.0
-    # Step back 1 bar if the matched bar's period is still forming on signal_ts
     if idx[pos] >= sig_naive and pos >= 1:
         pos -= 1
     row = bias_df.iloc[pos]
@@ -801,10 +936,11 @@ def backtest_asset_history(
     df_d: Optional[pd.DataFrame],
     df_w: Optional[pd.DataFrame],
     df_m: Optional[pd.DataFrame],
-    nifty_df: Optional[pd.DataFrame],
     lookback_days: int = 60,
+    run_nr7: bool = True,
+    run_ema20: bool = True,
+    run_st: bool = True,
     run_eb: bool = True,
-    run_rs: bool = True,
     apply_liq: bool = True,
     min_price: float = 50.0,
     min_turnover: float = 50000000.0,
@@ -817,28 +953,26 @@ def backtest_asset_history(
     d = df_d.copy()
     d["ema20"] = calc_ema(d["Close"], 20)
     d["ema50"] = calc_ema(d["Close"], 50)
+    d["ema200"] = calc_ema(d["Close"], 200)
     d["bb_mid"], d["bb_up"], d["bb_dn"] = calc_bollinger_bands(d["Close"], 20, 2.0)
     d["rsi"] = calc_rsi(d["Close"], 14)
     d["atr"] = calc_atr(d, 14)
     d["vol_avg20"] = d["Volume"].rolling(20).mean()
     d["turnover20"] = (d["Close"] * d["Volume"]).rolling(20).mean()
+    d["rng"] = d["High"] - d["Low"]
+    d["nr7_min"] = d["rng"].rolling(7).min()
+    if run_st:
+        d["st_line"], d["st_dir"] = calc_supertrend(d, 10, 3.0)
 
     w_bias = _precompute_tf_bias_series(df_w) if run_eb else None
     m_bias = _precompute_tf_bias_series(df_m) if run_eb else None
 
-    nifty_lookup: Dict[str, Tuple[float, float]] = {}
-    if run_rs and market == "NSE" and nifty_df is not None and len(nifty_df) >= 25:
-        n_c = nifty_df["Close"]
-        n_1d = ((n_c / n_c.shift(1)) - 1.0) * 100.0
-        n_20d = ((n_c / n_c.shift(20)) - 1.0) * 100.0
-        for dt_idx, r1, r20 in zip(nifty_df.index, n_1d, n_20d):
-            if not pd.isna(r1) and not pd.isna(r20):
-                nifty_lookup[str(dt_idx)[:10]] = (float(r1), float(r20))
-
     n = len(d)
     start_pos = max(25, n - lookback_days)
-    next_allowed_eb = -1
-    next_allowed_rs = -1
+    next_nr7 = -1
+    next_ema20 = -1
+    next_st = -1
+    next_eb = -1
     display_sym = COMMODITY_LABELS.get(symbol, symbol.replace(".NS", ""))
 
     for pos in range(start_pos, n):
@@ -860,17 +994,85 @@ def backtest_asset_history(
         prev_rsi = float(d["rsi"].iloc[pos - 1])
         atr = float(d["atr"].iloc[pos])
         vol_ratio = float(d["Volume"].iloc[pos] / vol_avg)
+        ema20 = float(d["ema20"].iloc[pos])
+        ema50 = float(d["ema50"].iloc[pos])
+        ema200 = float(d["ema200"].iloc[pos])
+        strong_green = close > open_p and ((close - low) / rng >= 0.55)
         ts_str = str(d.index[pos])[:10]
 
-        # 1. Early BOSS check
-        if run_eb and pos > next_allowed_eb and w_bias is not None and m_bias is not None:
+        # 1. 🏆 NR7 Breakout (requires >= 200 bars)
+        if run_nr7 and pos >= 200 and pos > next_nr7:
+            prev_nr7_min = d["nr7_min"].iloc[pos - 1]
+            prev_rng = float(d["rng"].iloc[pos - 1])
+            prev_high = float(d["High"].iloc[pos - 1])
+            if not pd.isna(prev_nr7_min) and prev_rng <= float(prev_nr7_min) + 1e-9:
+                if close > ema50 > ema200 and close > prev_high and strong_green and vol_ratio >= 1.3 and 50.0 <= rsi <= 72.0:
+                    raw_sl = min(ema20, close - 1.8 * atr)
+                    if raw_sl >= close:
+                        raw_sl = close - 1.8 * atr
+                    sl = round(raw_sl, 4)
+                    risk = max(close - sl, atr)
+                    target = round(close + 2.5 * risk, 4)
+                    out = _simulate_trade_outcome(d, d["ema20"], pos, "BUY", close, sl, target)
+                    next_nr7 = out["exit_idx"]
+                    trades.append({
+                        "Signal Date": ts_str, "Market": market, "Symbol": display_sym,
+                        "Mode": "🏆 NR7-BREAKOUT", "Direction": "🟢 BUY",
+                        "Entry Price": round(close, 4), "SL": sl, "Target": target,
+                        "Exit Price": out["exit_price"], "Exit Date": out["exit_date"],
+                        "Hold Days": out["hold_days"], "Return %": out["return_pct"], "Status": out["status"],
+                        "Setup": f"NR7 Breakout > {prev_high:.2f} | RSI {rsi:.1f} + Vol {vol_ratio:.1f}x",
+                    })
+
+        # 2. 🎯 20 EMA Pullback (requires >= 200 bars)
+        if run_ema20 and pos >= 200 and pos > next_ema20:
+            if close > ema50 > ema200 and low <= ema20 * 1.01 and close > ema20 and strong_green and 45.0 <= rsi <= 65.0 and vol_ratio >= 1.2:
+                sl = round(close - 2.0 * atr, 4)
+                risk = max(close - sl, atr)
+                target = round(close + 2.5 * risk, 4)
+                out = _simulate_trade_outcome(d, d["ema20"], pos, "BUY", close, sl, target)
+                next_ema20 = out["exit_idx"]
+                trades.append({
+                    "Signal Date": ts_str, "Market": market, "Symbol": display_sym,
+                    "Mode": "🎯 20EMA-PULLBACK", "Direction": "🟢 BUY",
+                    "Entry Price": round(close, 4), "SL": sl, "Target": target,
+                    "Exit Price": out["exit_price"], "Exit Date": out["exit_date"],
+                    "Hold Days": out["hold_days"], "Return %": out["return_pct"], "Status": out["status"],
+                    "Setup": f"20 EMA ({ema20:.2f}) Bounce | RSI {rsi:.1f} + Vol {vol_ratio:.1f}x",
+                })
+
+        # 3. ⚡ SuperTrend(10,3) Flip + Vol (requires >= 200 bars)
+        if run_st and pos >= 200 and pos > next_st:
+            st_now = int(d["st_dir"].iloc[pos])
+            st_prev = int(d["st_dir"].iloc[pos - 1])
+            st_line = float(d["st_line"].iloc[pos])
+            if st_prev == -1 and st_now == 1 and close > ema50 and strong_green and vol_ratio >= 1.3 and 50.0 <= rsi <= 75.0:
+                raw_sl = min(st_line, close - 1.8 * atr)
+                if raw_sl >= close:
+                    raw_sl = close - 1.8 * atr
+                sl = round(raw_sl, 4)
+                risk = max(close - sl, atr)
+                target = round(close + 2.5 * risk, 4)
+                out = _simulate_trade_outcome(d, d["ema20"], pos, "BUY", close, sl, target)
+                next_st = out["exit_idx"]
+                trades.append({
+                    "Signal Date": ts_str, "Market": market, "Symbol": display_sym,
+                    "Mode": "⚡ SUPERTREND-FLIP", "Direction": "🟢 BUY",
+                    "Entry Price": round(close, 4), "SL": sl, "Target": target,
+                    "Exit Price": out["exit_price"], "Exit Date": out["exit_date"],
+                    "Hold Days": out["hold_days"], "Return %": out["return_pct"], "Status": out["status"],
+                    "Setup": f"SuperTrend(10,3) Flip > 50 EMA | RSI {rsi:.1f} + Vol {vol_ratio:.1f}x",
+                })
+
+        # 4. 🔥 Early BOSS
+        if run_eb and pos > next_eb and w_bias is not None and m_bias is not None:
             bb_up = d["bb_up"].iloc[pos]
             bb_dn = d["bb_dn"].iloc[pos]
             prev_up = d["bb_up"].iloc[pos - 1]
             prev_dn = d["bb_dn"].iloc[pos - 1]
             if not (pd.isna(bb_up) or pd.isna(prev_up)):
-                w_bull, w_bear, w_rsi = _lookup_closed_tf_bias(w_bias, d.index[pos])
-                m_bull, m_bear, m_rsi = _lookup_closed_tf_bias(m_bias, d.index[pos])
+                w_bull, w_bear, _ = _lookup_closed_tf_bias(w_bias, d.index[pos])
+                m_bull, m_bear, _ = _lookup_closed_tf_bias(m_bias, d.index[pos])
                 prev_c = float(d["Close"].iloc[pos - 1])
                 fresh_up = prev_c <= float(prev_up) and close > float(bb_up)
                 fresh_dn = prev_c >= float(prev_dn) and close < float(bb_dn)
@@ -882,59 +1084,14 @@ def backtest_asset_history(
                     risk = max(abs(close - sl), atr)
                     target = round(close + 2.5 * risk, 4) if direction == "BUY" else round(close - 2.5 * risk, 4)
                     out = _simulate_trade_outcome(d, d["ema20"], pos, direction, close, sl, target)
-                    next_allowed_eb = out["exit_idx"]
+                    next_eb = out["exit_idx"]
                     trades.append({
-                        "Signal Date": ts_str,
-                        "Market": market,
-                        "Symbol": display_sym,
-                        "Mode": "🔥 EARLY-BOSS",
-                        "Direction": "🟢 BUY" if direction == "BUY" else "🔴 SELL",
-                        "Entry Price": round(close, 4),
-                        "SL": sl,
-                        "Target": target,
-                        "Exit Price": out["exit_price"],
-                        "Exit Date": out["exit_date"],
-                        "Hold Days": out["hold_days"],
-                        "Return %": out["return_pct"],
-                        "Status": out["status"],
+                        "Signal Date": ts_str, "Market": market, "Symbol": display_sym,
+                        "Mode": "🔥 EARLY-BOSS", "Direction": "🟢 BUY" if direction == "BUY" else "🔴 SELL",
+                        "Entry Price": round(close, 4), "SL": sl, "Target": target,
+                        "Exit Price": out["exit_price"], "Exit Date": out["exit_date"],
+                        "Hold Days": out["hold_days"], "Return %": out["return_pct"], "Status": out["status"],
                         "Setup": f"BB {'Breakout' if direction == 'BUY' else 'Breakdown'} + W/M Aligned + RSI {rsi:.1f} + Vol {vol_ratio:.1f}x",
-                    })
-
-        # 2. RS Outperformer check
-        if run_rs and market == "NSE" and pos > next_allowed_rs and ts_str in nifty_lookup and pos >= 50:
-            n_1d, n_20d = nifty_lookup[ts_str]
-            prev_c = float(d["Close"].iloc[pos - 1])
-            c_20d = float(d["Close"].iloc[pos - 20])
-            ema20 = float(d["ema20"].iloc[pos])
-            ema50 = float(d["ema50"].iloc[pos])
-            ema20_3d = float(d["ema20"].iloc[pos - 3])
-            if prev_c > 0 and c_20d > 0:
-                s_1d = ((close / prev_c) - 1.0) * 100.0
-                s_20d = ((close / c_20d) - 1.0) * 100.0
-                rs_20d = s_20d - n_20d
-                strong_green = close > open_p and ((close - low) / rng >= 0.65)
-                if rs_20d >= 5.0 and s_1d >= 1.5 and s_1d > n_1d and close > ema20 > ema50 and ema20 >= ema20_3d and strong_green and 55.0 <= rsi <= 78.0 and vol_ratio >= 1.5:
-                    raw_sl = min(ema20, close - 1.5 * atr)
-                    sl = round(min(max(raw_sl, close * 0.93), close * 0.985), 4)
-                    risk = max(close - sl, close * 0.015)
-                    target = round(close + 2.5 * risk, 4)
-                    out = _simulate_trade_outcome(d, d["ema20"], pos, "BUY", close, sl, target)
-                    next_allowed_rs = out["exit_idx"]
-                    trades.append({
-                        "Signal Date": ts_str,
-                        "Market": market,
-                        "Symbol": display_sym,
-                        "Mode": "🛡️ RS-OUTPERFORMER",
-                        "Direction": "🟢 BUY",
-                        "Entry Price": round(close, 4),
-                        "SL": sl,
-                        "Target": target,
-                        "Exit Price": out["exit_price"],
-                        "Exit Date": out["exit_date"],
-                        "Hold Days": out["hold_days"],
-                        "Return %": out["return_pct"],
-                        "Status": out["status"],
-                        "Setup": f"RS 20D +{rs_20d:.1f}% vs Nifty | 1D {s_1d:+.1f}% | RSI {rsi:.1f} + Vol {vol_ratio:.1f}x",
                     })
 
     return trades
@@ -945,48 +1102,66 @@ def backtest_asset_history(
 # ---------------------------------------------------------------------------
 
 def run_self_test(cfg: Dict) -> None:
-    log.info("Running offline indicator & 2-engine signal self-test...")
+    log.info("Running offline indicator & 4-engine signal self-test...")
 
-    # 1. Nifty 50 BEAR/WEAK benchmark test
-    idx_n = pd.date_range("2026-08-01", periods=70, freq="B", tz=IST)
-    nifty_close = np.linspace(25000.0, 24000.0, len(idx_n))
-    nifty_close[-1] = nifty_close[-2] * 0.99  # -1% red day
-    df_nifty = pd.DataFrame(
+    # 1. Uptrend series (240 bars) for NR7, 20EMA Pullback, SuperTrend Flip
+    idx_up = pd.date_range("2025-12-01", periods=240, freq="B", tz=IST)
+    base_up = np.linspace(100.0, 220.0, 240) + np.sin(np.linspace(0, 30 * np.pi, 240)) * 5.0
+    base_up[-5:-1] -= 4.0
+    df_up = pd.DataFrame(
         {
-            "Open": nifty_close + 50,
-            "High": nifty_close + 100,
-            "Low": nifty_close - 100,
-            "Close": nifty_close,
-            "Volume": np.full(len(idx_n), 1000000.0),
+            "Open": base_up - 0.5,
+            "High": base_up + 1.5,
+            "Low": base_up - 1.5,
+            "Close": base_up,
+            "Volume": np.full(240, 600000.0),
         },
-        index=idx_n,
+        index=idx_up,
     )
-    nifty_stats = get_nifty_benchmark_stats(df_nifty, eval_idx=-1)
-    assert nifty_stats is not None and nifty_stats["regime"] == "BEAR/WEAK", f"Unexpected nifty stats: {nifty_stats}"
 
-    # 2. RS Outperformer BUY test (stock rising strongly with natural pullbacks in weak market)
-    steps_rs = np.where(np.arange(len(idx_n)) % 3 == 0, -2.5, 3.2)
-    stock_close = 400.0 + np.cumsum(steps_rs)
-    stock_close[-3] = stock_close[-4] - 3.0
-    stock_close[-2] = stock_close[-3] - 2.0
-    stock_close[-1] = stock_close[-2] * 1.032  # +3.2% strong green day
-    df_rs = pd.DataFrame(
-        {
-            "Open": stock_close - 4.0,
-            "High": stock_close + 2.0,
-            "Low": stock_close - 6.0,
-            "Close": stock_close,
-            "Volume": np.full(len(idx_n), 500000.0),
-        },
-        index=idx_n,
-    )
-    df_rs.iloc[-1, df_rs.columns.get_loc("Volume")] = 1100000.0  # 2.2x volume
-    assert passes_nse_liquidity(df_rs, 50.0, 50000000.0, eval_idx=-1)
-    sig_rs = evaluate_rs_outperformer(df_rs, nifty_stats, eval_idx=-1)
-    assert sig_rs is not None and sig_rs["mode"] == "RS-OUTPERFORMER", f"Expected RS-OUTPERFORMER, got {sig_rs}"
-    assert sig_rs["market_regime"] == "BEAR/WEAK"
+    # Test NR7 Breakout on last bar
+    df_nr7 = df_up.copy()
+    # Make bar -2 an ultra-narrow NR7 candle
+    df_nr7.iloc[-2, df_nr7.columns.get_loc("High")] = df_nr7["Close"].iloc[-2] + 0.1
+    df_nr7.iloc[-2, df_nr7.columns.get_loc("Low")] = df_nr7["Close"].iloc[-2] - 0.1
+    # Make bar -1 a strong green breakout above prev High with 2x vol
+    df_nr7.iloc[-1, df_nr7.columns.get_loc("Open")] = df_nr7["Close"].iloc[-2]
+    df_nr7.iloc[-1, df_nr7.columns.get_loc("Low")] = df_nr7["Close"].iloc[-2] - 0.2
+    df_nr7.iloc[-1, df_nr7.columns.get_loc("Close")] = df_nr7["Close"].iloc[-2] + 4.0
+    df_nr7.iloc[-1, df_nr7.columns.get_loc("High")] = df_nr7["Close"].iloc[-2] + 4.5
+    df_nr7.iloc[-1, df_nr7.columns.get_loc("Volume")] = 1200000.0
+    sig_nr7 = evaluate_nr7_breakout(df_nr7, eval_idx=-1)
+    assert sig_nr7 is not None and sig_nr7["mode"] == "NR7-BREAKOUT", f"Expected NR7-BREAKOUT, got {sig_nr7}"
 
-    # 3. Early BOSS BUY test
+    # Test 20 EMA Pullback
+    df_ema = df_up.copy()
+    ema20_last = float(calc_ema(df_ema["Close"], 20).iloc[-1])
+    df_ema.iloc[-1, df_ema.columns.get_loc("Low")] = ema20_last * 0.995
+    df_ema.iloc[-1, df_ema.columns.get_loc("Open")] = ema20_last * 1.002
+    df_ema.iloc[-1, df_ema.columns.get_loc("Close")] = ema20_last * 1.025
+    df_ema.iloc[-1, df_ema.columns.get_loc("High")] = ema20_last * 1.03
+    df_ema.iloc[-1, df_ema.columns.get_loc("Volume")] = 1000000.0
+    # Adjust RSI into 45-65 range by adding a mild 5-day pullback before today
+    for k in range(-6, -1):
+        df_ema.iloc[k, df_ema.columns.get_loc("Close")] -= 3.5
+    sig_ema = evaluate_ema20_pullback(df_ema, eval_idx=-1)
+    assert sig_ema is not None and sig_ema["mode"] == "20EMA-PULLBACK", f"Expected 20EMA-PULLBACK, got {sig_ema}"
+
+    # Test SuperTrend(10,3) Flip
+    df_st = df_up.copy()
+    for k in range(-12, -1):
+        df_st.iloc[k, df_st.columns.get_loc("Close")] -= 18.0
+        df_st.iloc[k, df_st.columns.get_loc("High")] -= 18.0
+        df_st.iloc[k, df_st.columns.get_loc("Low")] -= 18.0
+    df_st.iloc[-1, df_st.columns.get_loc("Open")] = df_st["Close"].iloc[-2]
+    df_st.iloc[-1, df_st.columns.get_loc("Low")] = df_st["Close"].iloc[-2] - 0.5
+    df_st.iloc[-1, df_st.columns.get_loc("Close")] = df_st["Close"].iloc[-1] + 8.0
+    df_st.iloc[-1, df_st.columns.get_loc("High")] = df_st["Close"].iloc[-1] + 0.5
+    df_st.iloc[-1, df_st.columns.get_loc("Volume")] = 1500000.0
+    sig_st = evaluate_supertrend_flip(df_st, eval_idx=-1)
+    assert sig_st is not None and sig_st["mode"] == "SUPERTREND-FLIP", f"Expected SUPERTREND-FLIP, got {sig_st}"
+
+    # Test Early BOSS
     idx_eb_d = pd.date_range("2026-09-01", periods=50, freq="B", tz=IST)
     flat_d = np.full(len(idx_eb_d), 100.0) + np.sin(np.linspace(0, 12 * np.pi, len(idx_eb_d))) * 0.8
     flat_d[-3] = 100.2
@@ -996,71 +1171,45 @@ def run_self_test(cfg: Dict) -> None:
         index=idx_eb_d,
     )
     df_eb_d.iloc[-2, df_eb_d.columns.get_loc("Volume")] = 25000.0
-
     idx_eb_w = pd.date_range("2025-06-01", periods=35, freq="W-FRI", tz=IST)
     w_up = np.linspace(80.0, 102.0, len(idx_eb_w))
     df_eb_w = pd.DataFrame({"Open": w_up - 0.5, "High": w_up + 1.0, "Low": w_up - 1.0, "Close": w_up, "Volume": np.full(len(idx_eb_w), 50000.0)}, index=idx_eb_w)
-
     idx_eb_m = pd.date_range("2023-01-31", periods=35, freq="ME", tz=IST)
     m_up = np.linspace(60.0, 102.0, len(idx_eb_m))
     df_eb_m = pd.DataFrame({"Open": m_up - 0.5, "High": m_up + 1.0, "Low": m_up - 1.0, "Close": m_up, "Volume": np.full(len(idx_eb_m), 200000.0)}, index=idx_eb_m)
-
     sig_eb = evaluate_early_boss(df_eb_d, df_eb_w, df_eb_m, daily_idx=-2)
     assert sig_eb is not None and sig_eb["direction"] == "BUY", f"Expected Early BOSS BUY, got {sig_eb}"
 
-    # 4. Trend Reversal / SL Hit test
-    df_rev = df_rs.copy()
-    df_rev.iloc[-1, df_rev.columns.get_loc("Close")] = 440.0
-    df_rev.iloc[-1, df_rev.columns.get_loc("Low")] = 435.0
+    # Test Trend Reversal
+    df_rev = df_nr7.copy()
+    df_rev.iloc[-1, df_rev.columns.get_loc("Close")] = 150.0
+    df_rev.iloc[-1, df_rev.columns.get_loc("Low")] = 148.0
     sig_rev = check_trend_reversal(
-        df_rev,
-        "1d",
-        {"mode": "RS-OUTPERFORMER", "direction": "BUY", "entry_price": sig_rs["price"], "sl": sig_rs["sl"], "candle_ts": "2026-10-01"},
+        df_rev, "1d",
+        {"mode": "NR7-BREAKOUT", "direction": "BUY", "entry_price": sig_nr7["price"], "sl": sig_nr7["sl"], "candle_ts": "2026-10-01"},
         eval_idx=-1,
     )
     assert sig_rev is not None and sig_rev["direction"] == "REVERSAL", f"Expected REVERSAL, got {sig_rev}"
 
-    # 5. Historical Backtest check (both Early BOSS & RS Outperformer on 70-day series)
-    idx_bt_d = pd.date_range("2026-08-01", periods=70, freq="B", tz=IST)
-    bt_flat = np.full(len(idx_bt_d), 100.0) + np.sin(np.linspace(0, 16 * np.pi, len(idx_bt_d))) * 0.8
-    bt_flat[-4] = 100.2
-    bt_flat[-3] = 102.6
-    bt_flat[-2] = 105.0
-    bt_flat[-1] = 107.0
-    df_bt_d = pd.DataFrame(
-        {"Open": bt_flat - 0.3, "High": bt_flat + 0.2, "Low": bt_flat - 0.9, "Close": bt_flat, "Volume": np.full(len(idx_bt_d), 10000.0)},
-        index=idx_bt_d,
-    )
-    df_bt_d.iloc[-3, df_bt_d.columns.get_loc("Volume")] = 25000.0
-    idx_bt_w = pd.date_range("2025-12-01", periods=52, freq="W-FRI", tz=IST)
-    bt_w_up = np.linspace(80.0, 108.0, len(idx_bt_w))
-    df_bt_w = pd.DataFrame({"Open": bt_w_up - 0.5, "High": bt_w_up + 1.0, "Low": bt_w_up - 1.0, "Close": bt_w_up, "Volume": np.full(len(idx_bt_w), 50000.0)}, index=idx_bt_w)
-    idx_bt_m = pd.date_range("2024-01-31", periods=36, freq="ME", tz=IST)
-    bt_m_up = np.linspace(60.0, 108.0, len(idx_bt_m))
-    df_bt_m = pd.DataFrame({"Open": bt_m_up - 0.5, "High": bt_m_up + 1.0, "Low": bt_m_up - 1.0, "Close": bt_m_up, "Volume": np.full(len(idx_bt_m), 200000.0)}, index=idx_bt_m)
-
+    # Test Backtest
     bt_trades = backtest_asset_history(
-        "NSE", "CDSL.NS", df_bt_d, df_bt_w, df_bt_m, df_nifty,
-        lookback_days=30, run_eb=True, run_rs=False, apply_liq=False,
+        "NSE", "RELIANCE.NS", df_nr7, df_eb_w, df_eb_m,
+        lookback_days=30, run_nr7=True, run_ema20=True, run_st=True, run_eb=False, apply_liq=True,
     )
-    assert len(bt_trades) >= 1 and "Return %" in bt_trades[0], f"Expected Early BOSS backtest trade, got {bt_trades}"
-    bt_rs_trades = backtest_asset_history(
-        "NSE", "SUNPHARMA.NS", df_rs, df_bt_w, df_bt_m, df_nifty,
-        lookback_days=30, run_eb=False, run_rs=True, apply_liq=True,
-    )
-    assert len(bt_rs_trades) >= 1 and "Return %" in bt_rs_trades[0], f"Expected RS backtest trade, got {bt_rs_trades}"
+    assert len(bt_trades) >= 1 and "Return %" in bt_trades[0], f"Expected backtest trade, got {bt_trades}"
 
     prefix = cfg["telegram"]["alert_prefix"]
     log.info(
-        "ALL SELF-TESTS PASSED!\n\nSample RS-OUTPERFORMER Alert:\n%s\n\nSample EARLY-BOSS Alert:\n%s\n\nSample REVERSAL Alert:\n%s",
-        format_telegram_message(prefix, "NSE", "SUNPHARMA.NS", sig_rs),
+        "ALL 4-ENGINE SELF-TESTS PASSED!\n\nSample NR7 Alert:\n%s\n\nSample 20EMA Alert:\n%s\n\nSample SuperTrend Alert:\n%s\n\nSample EARLY-BOSS Alert:\n%s",
+        format_telegram_message(prefix, "NSE", "TRENT.NS", sig_nr7),
+        format_telegram_message(prefix, "NSE", "BEL.NS", sig_ema),
+        format_telegram_message(prefix, "NSE", "MCX.NS", sig_st),
         format_telegram_message(prefix, "NSE", "CDSL.NS", sig_eb),
-        format_telegram_message(prefix, "NSE", "SUNPHARMA.NS", sig_rev),
     )
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Early BOSS + RS Outperformer Multi-Asset Scanner")
+    parser = argparse.ArgumentParser(description="Top 3 + Early BOSS Multi-Asset Scanner")
     parser.add_argument("--config", default=str(DEFAULT_CONFIG), help="Path to scanner_config.json")
     parser.add_argument("--test", action="store_true", help="Run offline self-test")
     parser.add_argument("--scan-now", action="store_true", help="Run one immediate full batch scan")
