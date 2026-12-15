@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """
-Streamlit Dashboard: Focused 2-Engine Multi-Asset Screener + Real-Data Historical Backtest
-  1. 🛡️ RS Outperformer (NSE ~500 Stocks vs Nifty 50 — Bear-Proof & Leaders)
-  2. 🔥 Early BOSS (Day-1 D+W+M Breakout/Breakdown — NSE + Commodities + Crypto)
-  3. 📊 Historical Backtest (Last 30 / 60 / 90 Trading Days on Real Market Data)
+Streamlit Dashboard: Top 3 Profit-Tested Engines + Early BOSS Multi-Asset Screener
+  1. 🏆 NR7 Breakout (Uptrend 50>200 EMA + Vol)
+  2. 🎯 20 EMA Pullback (Uptrend 50>200 EMA + Vol)
+  3. ⚡ SuperTrend(10,3) Flip + Vol (>50 EMA)
+  4. 🔥 Early BOSS (Day-1 D+W+M Breakout/Breakdown — NSE + Commodities + Crypto)
+  5. 📊 Historical Backtest (Last 30 / 60 / 90 / 120 Trading Days on Real Market Data)
 """
 
 import json
@@ -18,8 +20,8 @@ import streamlit as st
 import multi_scanner as ms
 
 st.set_page_config(
-    page_title="Early BOSS & RS Outperformer Screener",
-    page_icon="🔥",
+    page_title="Top 3 + Early BOSS Multi-Asset Screener",
+    page_icon="🏆",
     layout="wide",
 )
 
@@ -37,7 +39,6 @@ def load_config() -> Dict:
             "request_delay_seconds": 0.25,
             "min_nse_price": 50.0,
             "min_nse_avg_turnover_inr": 50000000,
-            "nifty_benchmark_symbol": "^NSEI",
         },
         "watchlists": {
             "stocks_nse": ["RELIANCE.NS", "TCS.NS", "CDSL.NS", "MCX.NS", "BEL.NS", "HAL.NS"],
@@ -66,9 +67,9 @@ def main() -> None:
     watch = cfg["watchlists"]
     settings = cfg.get("settings", {})
 
-    st.title("🔥 Early BOSS & 🛡️ RS Outperformer Screener")
+    st.title("🏆 Top 3 + 🔥 Early BOSS Multi-Asset Screener")
     st.caption(
-        f"Universe: {len(watch.get('stocks_nse', []))} NSE Stocks (Nifty 500) • "
+        f"Universe: {len(watch.get('stocks_nse', []))} NSE Stocks • "
         f"{len(watch.get('commodities', []))} Commodities • {len(watch.get('crypto_binance', []))} Crypto | "
         f"{datetime.now(ms.IST).strftime('%d-%b-%Y %H:%M IST')}"
     )
@@ -85,17 +86,19 @@ def main() -> None:
         scanner_mode = st.radio(
             "Screener Engine",
             [
-                "⚡ Both (Early BOSS + RS Outperformer)",
-                "🛡️ RS Outperformer (NSE vs Nifty 50)",
+                "🚀 All 4 Profit Engines (Top 3 + BOSS)",
+                "🏆 NR7 Breakout (Uptrend)",
+                "🎯 20 EMA Pullback (Uptrend)",
+                "⚡ SuperTrend(10,3) Flip + Vol",
                 "🔥 Early BOSS (Day-1 D+W+M)",
             ],
         )
-        lookback_days = 60
+        lookback_days = 90
         if run_type.startswith("📊"):
             lookback_days = st.select_slider(
                 "Backtest Period (Trading Days)",
                 options=[30, 60, 90, 120],
-                value=60,
+                value=90,
             )
 
         markets_selected = st.multiselect(
@@ -119,25 +122,28 @@ def main() -> None:
     if not run_btn:
         st.info(
             "Select **📡 Live / Today Scan** or **📊 Historical Backtest (Real Data)** on the left, "
-            "then click the button (~45–90 seconds for ~500 NSE stocks + Commodities + Crypto)."
+            "then click the button (~45–90 seconds for ~487 NSE stocks + Commodities + Crypto)."
         )
         return
 
-    run_eb = scanner_mode.startswith("🔥") or scanner_mode.startswith("⚡")
-    run_rs = scanner_mode.startswith("🛡️") or scanner_mode.startswith("⚡")
+    run_all = scanner_mode.startswith("🚀")
+    run_nr7 = run_all or scanner_mode.startswith("🏆")
+    run_ema20 = run_all or scanner_mode.startswith("🎯")
+    run_st = run_all or scanner_mode.startswith("⚡")
+    run_eb = run_all or scanner_mode.startswith("🔥")
 
     nse_list = list(watch.get("stocks_nse", [])) if "NSE Stocks" in markets_selected else []
-    comm_list = list(watch.get("commodities", [])) if ("Commodities" in markets_selected and run_eb) else []
-    crypto_list = list(watch.get("crypto_binance", [])) if ("Crypto" in markets_selected and run_eb) else []
+    comm_list = list(watch.get("commodities", [])) if "Commodities" in markets_selected else []
+    crypto_list = list(watch.get("crypto_binance", [])) if "Crypto" in markets_selected else []
 
     if extra_symbols.strip():
         for raw in extra_symbols.split(","):
             sym = raw.strip().upper()
             if not sym:
                 continue
-            if sym.endswith("USDT") and sym not in crypto_list and run_eb:
+            if sym.endswith("USDT") and sym not in crypto_list:
                 crypto_list.append(sym)
-            elif "=F" in sym and sym not in comm_list and run_eb:
+            elif "=F" in sym and sym not in comm_list:
                 comm_list.append(sym)
             else:
                 if not sym.endswith(".NS") and not sym.endswith(".BO"):
@@ -145,33 +151,31 @@ def main() -> None:
                 if sym not in nse_list:
                     nse_list.append(sym)
 
-    nifty_sym = settings.get("nifty_benchmark_symbol", "^NSEI")
     batch_size = int(settings.get("batch_size", 50))
     delay = float(settings.get("request_delay_seconds", 0.25))
     min_price = float(settings.get("min_nse_price", 50.0))
     min_turnover = float(settings.get("min_nse_avg_turnover_inr", 50000000))
 
-    yf_daily_list = ([nifty_sym] if (run_rs and nse_list) else []) + nse_list + comm_list
-    yf_wm_list = nse_list + comm_list
+    yf_list = nse_list + comm_list
 
     with st.spinner(f"Downloading real market data for {len(nse_list) + len(comm_list) + len(crypto_list)} assets..."):
-        yf_d = ms.fetch_yfinance_batch(yf_daily_list, "1d", batch_size=batch_size, delay=delay) if yf_daily_list else {}
-        yf_w = ms.fetch_yfinance_batch(yf_wm_list, "1w", batch_size=batch_size, delay=delay) if (run_eb and yf_wm_list) else {}
-        yf_m = ms.fetch_yfinance_batch(yf_wm_list, "1m", batch_size=batch_size, delay=delay) if (run_eb and yf_wm_list) else {}
+        yf_d = ms.fetch_yfinance_batch(yf_list, "1d", batch_size=batch_size, delay=delay) if yf_list else {}
+        yf_w = ms.fetch_yfinance_batch(yf_list, "1w", batch_size=batch_size, delay=delay) if (run_eb and yf_list) else {}
+        yf_m = ms.fetch_yfinance_batch(yf_list, "1m", batch_size=batch_size, delay=delay) if (run_eb and yf_list) else {}
 
         cr_d, cr_w, cr_m = {}, {}, {}
-        if run_eb and crypto_list:
+        if crypto_list:
             for sym in crypto_list:
                 cr_d[sym] = ms.fetch_binance_klines(sym, "1d")
-                cr_w[sym] = ms.fetch_binance_klines(sym, "1w")
-                cr_m[sym] = ms.fetch_binance_klines(sym, "1m")
+                if run_eb:
+                    cr_w[sym] = ms.fetch_binance_klines(sym, "1w")
+                    cr_m[sym] = ms.fetch_binance_klines(sym, "1m")
 
     assets = (
         [("NSE", s) for s in nse_list]
         + [("COMMODITY", s) for s in comm_list]
         + [("CRYPTO", s) for s in crypto_list]
     )
-    df_nifty = yf_d.get(nifty_sym)
 
     # -----------------------------------------------------------------------
     # MODE A: Historical Backtest (Real Market Data)
@@ -188,10 +192,11 @@ def main() -> None:
                 df_d=df_d,
                 df_w=df_w,
                 df_m=df_m,
-                nifty_df=df_nifty,
                 lookback_days=lookback_days,
+                run_nr7=run_nr7,
+                run_ema20=run_ema20,
+                run_st=run_st,
                 run_eb=run_eb,
-                run_rs=run_rs,
                 apply_liq=apply_liq,
                 min_price=min_price,
                 min_turnover=min_turnover,
@@ -234,26 +239,6 @@ def main() -> None:
     # -----------------------------------------------------------------------
     # MODE B: Live / Today Scan
     # -----------------------------------------------------------------------
-    nifty_stats = None
-    if run_rs and nse_list:
-        n_idx = ms.get_daily_eval_offset(df_nifty, "NSE", include_live=include_live)
-        nifty_stats = ms.get_nifty_benchmark_stats(df_nifty, eval_idx=n_idx)
-        if nifty_stats:
-            if nifty_stats["regime"] == "BEAR/WEAK":
-                st.warning(
-                    f"📉 **Nifty 50 Regime: BEAR / WEAK** ({nifty_stats['candle_ts']}) | "
-                    f"Close: {nifty_stats['close']} (20 EMA: {nifty_stats['ema20']}) | "
-                    f"1D: {nifty_stats['ret_1d']:+.2f}% | 20D: {nifty_stats['ret_20d']:+.2f}% — "
-                    f"**Use 50% Position Size & Tight SL!**"
-                )
-            else:
-                st.success(
-                    f"📈 **Nifty 50 Regime: BULL / STRONG** ({nifty_stats['candle_ts']}) | "
-                    f"Close: {nifty_stats['close']} (20 EMA: {nifty_stats['ema20']}) | "
-                    f"1D: {nifty_stats['ret_1d']:+.2f}% | 20D: {nifty_stats['ret_20d']:+.2f}% — "
-                    f"**RS Leaders Active**"
-                )
-
     results: List[Dict] = []
     for market, symbol in assets:
         df_d = cr_d.get(symbol) if market == "CRYPTO" else yf_d.get(symbol)
@@ -265,23 +250,30 @@ def main() -> None:
             continue
 
         sigs: List[Dict] = []
+        if run_nr7:
+            s_nr7 = ms.evaluate_nr7_breakout(df_d, eval_idx=d_idx)
+            if s_nr7:
+                sigs.append(s_nr7)
+        if run_ema20:
+            s_ema = ms.evaluate_ema20_pullback(df_d, eval_idx=d_idx)
+            if s_ema:
+                sigs.append(s_ema)
+        if run_st:
+            s_st = ms.evaluate_supertrend_flip(df_d, eval_idx=d_idx)
+            if s_st:
+                sigs.append(s_st)
         if run_eb:
             s_eb = ms.evaluate_early_boss(df_d, df_w, df_m, daily_idx=d_idx)
             if s_eb:
                 sigs.append(s_eb)
-        if run_rs and market == "NSE" and nifty_stats is not None:
-            s_rs = ms.evaluate_rs_outperformer(df_d, nifty_stats, eval_idx=d_idx)
-            if s_rs:
-                sigs.append(s_rs)
 
         for sig in sigs:
             if sig["direction"] not in direction_filter:
                 continue
             display_sym = ms.COMMODITY_LABELS.get(symbol, symbol.replace(".NS", ""))
-            mode_label = "🔥 EARLY-BOSS" if sig["mode"] == "EARLY-BOSS" else "🛡️ RS-OUTPERFORMER"
             results.append(
                 {
-                    "Mode": mode_label,
+                    "Mode": ms._format_mode_tag(sig["mode"]),
                     "Market": market,
                     "Symbol": display_sym,
                     "Direction": "🟢 BUY" if sig["direction"] == "BUY" else "🔴 SELL",
@@ -290,8 +282,6 @@ def main() -> None:
                     "Target": sig["target"],
                     "RSI": sig["rsi"],
                     "Vol Ratio": sig.get("vol_ratio"),
-                    "RS 20D Spread": f"+{sig['rs_20d_spread']}%" if sig.get("rs_20d_spread") is not None else "-",
-                    "Position Hint": sig.get("pos_hint", "Standard"),
                     "Setup": sig["reason"],
                     "Candle": sig["candle_ts"],
                 }
@@ -304,17 +294,18 @@ def main() -> None:
         return
 
     df_res = pd.DataFrame(results)
-    c1, c2, c3, c4 = st.columns(4)
+    c1, c2, c3, c4, c5 = st.columns(5)
     c1.metric("Total Matches", len(df_res))
-    c2.metric("🛡️ RS Outperformers", int((df_res["Mode"] == "🛡️ RS-OUTPERFORMER").sum()))
-    c3.metric("🔥 Early BOSS", int((df_res["Mode"] == "🔥 EARLY-BOSS").sum()))
-    c4.metric("🟢 BUY Signals", int((df_res["Direction"] == "🟢 BUY").sum()))
+    c2.metric("🏆 NR7 Breakout", int((df_res["Mode"] == "🏆 NR7-BREAKOUT").sum()))
+    c3.metric("🎯 20 EMA Pullback", int((df_res["Mode"] == "🎯 20EMA-PULLBACK").sum()))
+    c4.metric("⚡ SuperTrend Flip", int((df_res["Mode"] == "⚡ SUPERTREND-FLIP").sum()))
+    c5.metric("🔥 Early BOSS", int((df_res["Mode"] == "🔥 EARLY-BOSS").sum()))
 
     st.dataframe(df_res, use_container_width=True, hide_index=True)
     st.download_button(
         "⬇️ Download Results (CSV)",
         data=df_res.to_csv(index=False).encode("utf-8"),
-        file_name=f"boss_rs_scan_{datetime.now(ms.IST).strftime('%Y%m%d_%H%M')}.csv",
+        file_name=f"top3_boss_scan_{datetime.now(ms.IST).strftime('%Y%m%d_%H%M')}.csv",
         mime="text/csv",
     )
 
