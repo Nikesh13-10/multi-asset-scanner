@@ -16,7 +16,8 @@
     "enable_early_boss": true,
     "enable_nr7_breakout": true,
     "enable_ema20_pullback": true,
-    "enable_supertrend_flip": true
+    "enable_supertrend_flip": true,
+    "nifty_benchmark_symbol": "^NSEI"
   },
   "watchlists": {
     "stocks_nse": [
@@ -549,12 +550,17 @@
     "directions": [
       "BUY"
     ],
-    "virtual_capital_inr": 150000,
-    "max_deployed_basket_inr": 100000,
-    "risk_per_trade_inr": 2000,
-    "max_per_stock_inr": 25000,
+    "virtual_capital_inr": 300000,
+    "max_deployed_basket_inr": 250000,
+    "risk_per_trade_inr": 4000,
+    "max_per_stock_inr": 50000,
+    "max_new_trades_per_day": 5,
     "partial_book_r": 1.5,
     "partial_book_pct": 0.5,
-    "move_sl_to_cost_after_partial": true
+    "move_sl_to_cost_after_partial": true,
+    "unlimited_ema20_trail": true,
+    "nifty_weak_size_multiplier": 0.5,
+    "max_1d_gain_pct": 7.0,
+    "max_ema20_dist_pct": 8.0
   }
 }
