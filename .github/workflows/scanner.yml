@@ -6,6 +6,9 @@ on:
     - cron: '0 4,10,16 * * *'
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   run-scanner:
     runs-on: ubuntu-latest
@@ -24,18 +27,15 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
 
-      - name: Restore anti-spam state cache
-        uses: actions/cache@v4
-        with:
-          path: |
-            scanner_state.json
-            fundamentals_cache.json
-          key: scanner-state-${{ github.run_id }}
-          restore-keys: |
-            scanner-state-
-
-      - name: Run Multi-Asset + Early BOSS Scan
+      - name: Run Multi-Asset Scanner + Auto Paper Trader
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python3 multi_scanner.py --scan-now
+
+      - name: Save Paper Trades & Scanner State to GitHub
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add paper_trades.json scanner_state.json || true
+          git diff --staged --quiet || (git commit -m "Auto-update paper_trades & scanner_state [skip ci]" && git push)
