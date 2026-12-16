@@ -540,5 +540,21 @@
       "SUIUSDT",
       "TONUSDT"
     ]
+  },
+  "paper_trading": {
+    "enabled": true,
+    "markets": [
+      "NSE"
+    ],
+    "directions": [
+      "BUY"
+    ],
+    "virtual_capital_inr": 150000,
+    "max_deployed_basket_inr": 100000,
+    "risk_per_trade_inr": 2000,
+    "max_per_stock_inr": 25000,
+    "partial_book_r": 1.5,
+    "partial_book_pct": 0.5,
+    "move_sl_to_cost_after_partial": true
   }
 }
