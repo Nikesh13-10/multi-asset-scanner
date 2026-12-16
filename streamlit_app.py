@@ -46,10 +46,10 @@ def load_config() -> Dict:
             "enabled": True,
             "markets": ["NSE"],
             "directions": ["BUY"],
-            "virtual_capital_inr": 150000,
-            "max_deployed_basket_inr": 100000,
-            "risk_per_trade_inr": 2000,
-            "max_per_stock_inr": 25000,
+            "virtual_capital_inr": 300000,
+            "max_deployed_basket_inr": 250000,
+            "risk_per_trade_inr": 4000,
+            "max_per_stock_inr": 50000,
             "partial_book_r": 1.5,
             "partial_book_pct": 0.5,
             "move_sl_to_cost_after_partial": True,
@@ -86,11 +86,12 @@ def render_paper_portfolio(cfg: Dict) -> None:
     open_pos: List[Dict] = list(ledger.get("open_positions", []))
     closed_trades: List[Dict] = list(ledger.get("closed_trades", []))
 
+    regime = ledger.get("market_regime", "BULL")
+    regime_badge = "📈 Nifty BULL (100% Size)" if regime == "BULL" else "📉 Nifty WEAK (50% Defensive Size)"
     st.caption(
-        f"Rules: Total Capital ₹{cap:,.0f} • Max Basket ₹{max_basket:,.0f} • "
-        f"Risk ₹{pt.get('risk_per_trade_inr', 2000):,.0f}/Trade • "
-        f"50% Book @ 1.5R (SL → Cost) • Real NSE Data (Yahoo Finance) | "
-        f"Last Sync: {ledger.get('last_updated', 'Not synced yet')}"
+        f"Capital: ₹{cap:,.0f} • Max Basket: ₹{max_basket:,.0f} • Max ₹{pt.get('max_per_stock_inr', 50000):,.0f}/Trade • "
+        f"Max {pt.get('max_new_trades_per_day', 5)} Trades/Day • 50% @ 1.5R + ♾️ 20 EMA Trail | "
+        f"{regime_badge} | Last Sync: {ledger.get('last_updated', 'Not synced yet')}"
     )
 
     refresh_live = st.button("🔄 Refresh Live NSE Prices for Open Trades")
@@ -123,7 +124,7 @@ def render_paper_portfolio(cfg: Dict) -> None:
             "LTP ₹": round(ltp, 2),
             "Active SL ₹": round(float(p["sl"]), 2),
             "50% Book (1.5R)": "✅ BOOKED" if p.get("partial_booked") else f"₹{float(p['partial_target']):.2f}",
-            "Target (2.5R)": round(float(p["target"]), 2),
+            "Remaining Exit": "♾️ 20 EMA Trail",
             "Deployed ₹": round(inv_rem, 0),
             "Unrealized P&L ₹": round(u_pnl, 0),
         })
