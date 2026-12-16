@@ -1,0 +1,9 @@
+{
+  "virtual_capital_inr": 300000.0,
+  "max_deployed_basket_inr": 250000.0,
+  "market_regime": "BULL",
+  "realized_pnl": 0.0,
+  "open_positions": [],
+  "closed_trades": [],
+  "last_updated": "2026-12-17 04:29 IST"
+}
