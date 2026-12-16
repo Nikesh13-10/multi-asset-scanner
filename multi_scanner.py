@@ -32,6 +32,7 @@ IST = timezone(timedelta(hours=5, minutes=30))
 BASE_DIR = Path(__file__).resolve().parent
 DEFAULT_CONFIG = BASE_DIR / "scanner_config.json"
 STATE_FILE = BASE_DIR / "scanner_state.json"
+PAPER_FILE = BASE_DIR / "paper_trades.json"
 
 COMMODITY_LABELS = {
     "GC=F": "GOLD (COMEX)",
@@ -724,6 +725,294 @@ def send_telegram(cfg: Dict, text: str) -> bool:
         return False
 
 
+
+# ---------------------------------------------------------------------------
+# Auto Paper Trading Engine (NSE Stocks Only | ₹1.50L Capital | ₹1.00L Basket | 50% @ 1.5R)
+# ---------------------------------------------------------------------------
+
+def load_paper_ledger(cfg: Dict, path: Path = PAPER_FILE) -> Dict:
+    pt = cfg.get("paper_trading", {})
+    default_cap = float(pt.get("virtual_capital_inr", 150000))
+    default_basket = float(pt.get("max_deployed_basket_inr", 100000))
+    ledger = load_json(path)
+    if not ledger or "open_positions" not in ledger:
+        ledger = {
+            "virtual_capital_inr": default_cap,
+            "max_deployed_basket_inr": default_basket,
+            "realized_pnl": 0.0,
+            "open_positions": [],
+            "closed_trades": [],
+            "last_updated": datetime.now(IST).strftime("%Y-%m-%d %H:%M IST"),
+        }
+    else:
+        ledger.setdefault("virtual_capital_inr", default_cap)
+        ledger.setdefault("max_deployed_basket_inr", default_basket)
+        ledger.setdefault("realized_pnl", 0.0)
+        ledger.setdefault("open_positions", [])
+        ledger.setdefault("closed_trades", [])
+    return ledger
+
+
+def _paper_deployed_inr(ledger: Dict) -> float:
+    return round(
+        sum(float(pos["entry_price"]) * int(pos["rem_qty"]) for pos in ledger.get("open_positions", [])),
+        2,
+    )
+
+
+def open_paper_trade(
+    ledger: Dict,
+    market: str,
+    symbol: str,
+    sig: Dict,
+    cfg: Dict,
+    prefix: str,
+    notify: bool = True,
+) -> Optional[Dict]:
+    """Automatically opens a virtual NSE BUY swing paper trade using Van Tharp risk sizing."""
+    pt = cfg.get("paper_trading", {})
+    if not pt.get("enabled", True):
+        return None
+    if market not in pt.get("markets", ["NSE"]):
+        return None
+    if sig.get("direction") not in pt.get("directions", ["BUY"]):
+        return None
+
+    # One open paper position per stock symbol to avoid double-counting in the basket
+    if any(p["symbol"] == symbol for p in ledger["open_positions"]):
+        return None
+
+    entry = float(sig["price"])
+    sl = float(sig["sl"])
+    target = float(sig["target"])
+    if entry <= 0 or sl >= entry:
+        return None
+
+    max_basket = float(pt.get("max_deployed_basket_inr", 100000))
+    risk_budget = float(pt.get("risk_per_trade_inr", 2000))
+    max_per_stock = float(pt.get("max_per_stock_inr", 25000))
+    partial_r = float(pt.get("partial_book_r", 1.5))
+
+    deployed = _paper_deployed_inr(ledger)
+    avail_basket = max_basket - deployed
+    if avail_basket < max(entry, 5000.0):
+        log.info("PAPER SKIP (Basket Full %.0f/%.0f): %s", deployed, max_basket, symbol)
+        return None
+
+    risk_per_share = max(entry - sl, entry * 0.015)
+    qty_by_risk = int(risk_budget / risk_per_share)
+    qty_by_cap = int(min(max_per_stock, avail_basket) / entry)
+    qty = min(qty_by_risk, qty_by_cap)
+    if qty < 1:
+        return None
+
+    invested = round(qty * entry, 2)
+    partial_target = round(entry + partial_r * risk_per_share, 4)
+    display_sym = symbol.replace(".NS", "")
+
+    pos = {
+        "id": f"{display_sym}_{sig['candle_ts']}_{sig['mode']}",
+        "symbol": symbol,
+        "display_sym": display_sym,
+        "market": market,
+        "mode": sig["mode"],
+        "direction": "BUY",
+        "entry_date": sig["candle_ts"],
+        "entry_price": round(entry, 4),
+        "init_qty": qty,
+        "rem_qty": qty,
+        "invested_inr": invested,
+        "init_sl": round(sl, 4),
+        "sl": round(sl, 4),
+        "partial_target": partial_target,
+        "target": round(target, 4),
+        "partial_booked": False,
+        "partial_qty": 0,
+        "partial_exit_price": None,
+        "partial_exit_date": None,
+        "partial_pnl": 0.0,
+        "last_price": round(entry, 4),
+        "last_date": sig["candle_ts"],
+        "unrealized_pnl": 0.0,
+    }
+    ledger["open_positions"].append(pos)
+
+    if notify:
+        msg = (
+            f"📝 {prefix} AUTO PAPER ENTRY | {_format_mode_tag(sig['mode'])}\n"
+            f"Stock: {display_sym} [NSE]\n"
+            f"Qty: {qty} @ ₹{entry:.2f} (Invested: ₹{invested:,.0f})\n"
+            f"SL: ₹{sl:.2f} | 50% Book (1.5R): ₹{partial_target:.2f} | Target (2.5R): ₹{target:.2f}\n"
+            f"Basket Deployed: ₹{_paper_deployed_inr(ledger):,.0f} / ₹{max_basket:,.0f}"
+        )
+        send_telegram(cfg, msg)
+    log.info("PAPER OPENED: %s Qty %d @ %.2f (Invested %.0f)", display_sym, qty, entry, invested)
+    return pos
+
+
+def process_paper_exits(
+    ledger: Dict,
+    symbol: str,
+    df_d: Optional[pd.DataFrame],
+    eval_idx: int,
+    cfg: Dict,
+    prefix: str,
+    notify: bool = True,
+) -> List[str]:
+    """Updates live mark-to-market, processes 50% partial booking @ 1.5R (SL->Cost), and auto-exits."""
+    events: List[str] = []
+    if df_d is None or len(df_d) < 25:
+        return events
+
+    pt = cfg.get("paper_trading", {})
+    partial_pct = float(pt.get("partial_book_pct", 0.5))
+    move_sl_cost = bool(pt.get("move_sl_to_cost_after_partial", True))
+
+    pos_idx = len(df_d) + eval_idx if eval_idx < 0 else eval_idx
+    if pos_idx < 20 or pos_idx >= len(df_d):
+        return events
+
+    o = float(df_d["Open"].iloc[pos_idx])
+    h = float(df_d["High"].iloc[pos_idx])
+    l = float(df_d["Low"].iloc[pos_idx])
+    c = float(df_d["Close"].iloc[pos_idx])
+    ema20 = float(calc_ema(df_d["Close"], 20).iloc[pos_idx])
+    candle_ts = str(df_d.index[pos_idx])[:10]
+
+    still_open: List[Dict] = []
+    for pos in ledger["open_positions"]:
+        if pos["symbol"] != symbol:
+            still_open.append(pos)
+            continue
+
+        # Do not evaluate exit on the exact entry candle
+        if candle_ts <= pos["entry_date"]:
+            still_open.append(pos)
+            continue
+
+        entry = float(pos["entry_price"])
+        sl = float(pos["sl"])
+        target = float(pos["target"])
+        partial_t = float(pos["partial_target"])
+        rem_qty = int(pos["rem_qty"])
+        display_sym = pos["display_sym"]
+
+        # 1. Check SL Hit first (conservative)
+        if l <= sl:
+            exit_p = min(o, sl) if o < sl else sl
+            rem_pnl = round((exit_p - entry) * rem_qty, 2)
+            total_pnl = round(float(pos.get("partial_pnl", 0.0)) + rem_pnl, 2)
+            status = "🛡️ BREAKEVEN EXIT" if (pos.get("partial_booked") and sl >= entry) else "❌ SL HIT"
+            ledger["realized_pnl"] = round(float(ledger["realized_pnl"]) + rem_pnl, 2)
+            closed = dict(pos)
+            closed.update({
+                "exit_date": candle_ts,
+                "exit_price": round(exit_p, 4),
+                "total_pnl": total_pnl,
+                "return_pct": round((total_pnl / float(pos["invested_inr"])) * 100.0, 2),
+                "status": status,
+                "rem_qty": 0,
+            })
+            ledger["closed_trades"].append(closed)
+            events.append(f"{display_sym}: {status} ({total_pnl:+.0f})")
+            if notify:
+                send_telegram(
+                    cfg,
+                    f"{status} | 📝 PAPER CLOSED ({_format_mode_tag(pos['mode'])})\n"
+                    f"Stock: {display_sym} | Exit: ₹{exit_p:.2f} (Entry: ₹{entry:.2f})\n"
+                    f"Trade Net P&L: ₹{total_pnl:+,.0f} ({closed['return_pct']:+.2f}%)\n"
+                    f"Total Realized P&L: ₹{ledger['realized_pnl']:+,.0f}",
+                )
+            continue
+
+        # 2. Check 50% Partial Profit Booking at 1.5R + Move SL to Cost
+        if not pos.get("partial_booked") and h >= partial_t and rem_qty >= 2:
+            book_qty = max(1, int(rem_qty * partial_pct))
+            book_price = max(o, partial_t) if o > partial_t else partial_t
+            p_pnl = round((book_price - entry) * book_qty, 2)
+            pos["partial_booked"] = True
+            pos["partial_qty"] = book_qty
+            pos["partial_exit_price"] = round(book_price, 4)
+            pos["partial_exit_date"] = candle_ts
+            pos["partial_pnl"] = p_pnl
+            pos["rem_qty"] = rem_qty - book_qty
+            rem_qty = pos["rem_qty"]
+            if move_sl_cost:
+                pos["sl"] = round(entry, 4)
+                sl = pos["sl"]
+            ledger["realized_pnl"] = round(float(ledger["realized_pnl"]) + p_pnl, 2)
+            events.append(f"{display_sym}: 50% BOOKED @ {book_price:.2f} ({p_pnl:+.0f})")
+            if notify:
+                send_telegram(
+                    cfg,
+                    f"💰 {prefix} PAPER 50% PROFIT BOOKED (1.5R) | {_format_mode_tag(pos['mode'])}\n"
+                    f"Stock: {display_sym} | Booked {book_qty} qty @ ₹{book_price:.2f} (Profit: ₹{p_pnl:+,.0f})\n"
+                    f"Remaining {rem_qty} qty SL moved to COST (₹{sl:.2f}) — Risk-Free Ride!",
+                )
+
+        # 3. Check Full Target Hit (2.5R)
+        if h >= target:
+            exit_p = max(o, target) if o > target else target
+            rem_pnl = round((exit_p - entry) * rem_qty, 2)
+            total_pnl = round(float(pos.get("partial_pnl", 0.0)) + rem_pnl, 2)
+            ledger["realized_pnl"] = round(float(ledger["realized_pnl"]) + rem_pnl, 2)
+            closed = dict(pos)
+            closed.update({
+                "exit_date": candle_ts,
+                "exit_price": round(exit_p, 4),
+                "total_pnl": total_pnl,
+                "return_pct": round((total_pnl / float(pos["invested_inr"])) * 100.0, 2),
+                "status": "🎯 TARGET HIT",
+                "rem_qty": 0,
+            })
+            ledger["closed_trades"].append(closed)
+            events.append(f"{display_sym}: 🎯 TARGET HIT ({total_pnl:+.0f})")
+            if notify:
+                send_telegram(
+                    cfg,
+                    f"🎯 TARGET HIT | 📝 PAPER CLOSED ({_format_mode_tag(pos['mode'])})\n"
+                    f"Stock: {display_sym} | Exit: ₹{exit_p:.2f} (Entry: ₹{entry:.2f})\n"
+                    f"Trade Net P&L: ₹{total_pnl:+,.0f} ({closed['return_pct']:+.2f}%)\n"
+                    f"Total Realized P&L: ₹{ledger['realized_pnl']:+,.0f}",
+                )
+            continue
+
+        # 4. Check 20 EMA Trend Reversal Exit
+        if c < ema20:
+            rem_pnl = round((c - entry) * rem_qty, 2)
+            total_pnl = round(float(pos.get("partial_pnl", 0.0)) + rem_pnl, 2)
+            ledger["realized_pnl"] = round(float(ledger["realized_pnl"]) + rem_pnl, 2)
+            closed = dict(pos)
+            closed.update({
+                "exit_date": candle_ts,
+                "exit_price": round(c, 4),
+                "total_pnl": total_pnl,
+                "return_pct": round((total_pnl / float(pos["invested_inr"])) * 100.0, 2),
+                "status": "🔄 20EMA EXIT",
+                "rem_qty": 0,
+            })
+            ledger["closed_trades"].append(closed)
+            events.append(f"{display_sym}: 🔄 20EMA EXIT ({total_pnl:+.0f})")
+            if notify:
+                send_telegram(
+                    cfg,
+                    f"🔄 20 EMA EXIT | 📝 PAPER CLOSED ({_format_mode_tag(pos['mode'])})\n"
+                    f"Stock: {display_sym} | Exit: ₹{c:.2f} (Entry: ₹{entry:.2f})\n"
+                    f"Trade Net P&L: ₹{total_pnl:+,.0f} ({closed['return_pct']:+.2f}%)\n"
+                    f"Total Realized P&L: ₹{ledger['realized_pnl']:+,.0f}",
+                )
+            continue
+
+        # Still Open — Update live mark-to-market
+        pos["last_price"] = round(c, 4)
+        pos["last_date"] = candle_ts
+        pos["unrealized_pnl"] = round((c - entry) * rem_qty, 2)
+        still_open.append(pos)
+
+    ledger["open_positions"] = still_open
+    return events
+
+
 # ---------------------------------------------------------------------------
 # Full Batch Scan Runner (Top 3 Profit Engines + Early BOSS)
 # ---------------------------------------------------------------------------
@@ -743,6 +1032,7 @@ def run_full_scan(cfg: Dict, state: Dict) -> int:
 
     prefix = cfg["telegram"].get("alert_prefix", "[MULTI-SCANNER]")
     active_map = state.setdefault("active_positions", {})
+    paper_ledger = load_paper_ledger(cfg)
     alerts_sent = 0
 
     nse_syms = watch.get("stocks_nse", [])
@@ -803,6 +1093,10 @@ def run_full_scan(cfg: Dict, state: Dict) -> int:
                     alerts_sent += 1
                     log.info("REVERSAL SENT: %s %s (%s)", symbol, mode_key, rev_sig["reason"])
 
+        # 1b. Update & Check Auto Paper Exits / 50% Partial Booking (NSE Stocks)
+        if market == "NSE" and df_d is not None:
+            process_paper_exits(paper_ledger, symbol, df_d, d_idx, cfg, prefix, notify=True)
+
         # Liquidity filter for NSE stocks
         if market == "NSE" and not passes_nse_liquidity(df_d, min_price, min_turnover, eval_idx=d_idx):
             continue
@@ -841,7 +1135,11 @@ def run_full_scan(cfg: Dict, state: Dict) -> int:
             }
             alerts_sent += 1
             log.info("ALERT SENT: %s %s %s @ %s", symbol, mode_key, sig["direction"], sig["price"])
+            # Auto-open paper trade for NSE BUY alerts
+            open_paper_trade(paper_ledger, market, symbol, sig, cfg, prefix, notify=True)
 
+    paper_ledger["last_updated"] = datetime.now(IST).strftime("%Y-%m-%d %H:%M IST")
+    save_json(PAPER_FILE, paper_ledger)
     save_json(STATE_FILE, state)
     return alerts_sent
 
@@ -1197,6 +1495,44 @@ def run_self_test(cfg: Dict) -> None:
         lookback_days=30, run_nr7=True, run_ema20=True, run_st=True, run_eb=False, apply_liq=True,
     )
     assert len(bt_trades) >= 1 and "Return %" in bt_trades[0], f"Expected backtest trade, got {bt_trades}"
+
+    # Test Auto Paper Trader (Entry + 50% Partial Booking @ 1.5R + SL->Cost + Breakeven Exit)
+    test_ledger = {
+        "virtual_capital_inr": 150000.0,
+        "max_deployed_basket_inr": 100000.0,
+        "realized_pnl": 0.0,
+        "open_positions": [],
+        "closed_trades": [],
+        "last_updated": "",
+    }
+    test_sig = {
+        "mode": "NR7-BREAKOUT", "direction": "BUY", "candle_ts": "2026-10-01",
+        "price": 100.0, "sl": 95.0, "target": 112.5,
+    }
+    opened = open_paper_trade(test_ledger, "NSE", "TEST.NS", test_sig, cfg, "[TEST]", notify=False)
+    assert opened is not None and opened["init_qty"] == 250, f"Expected 250 qty (₹25k cap), got {opened}"
+    # Day 2 hits 1.5R (107.5) -> books 50% (125 qty) and moves SL to 100.0
+    idx_pt = pd.date_range("2026-09-10", periods=30, freq="B", tz=IST)
+    df_pt = pd.DataFrame(
+        {"Open": np.full(30, 100.0), "High": np.full(30, 101.0), "Low": np.full(30, 99.0), "Close": np.full(30, 100.0), "Volume": np.full(30, 500000.0)},
+        index=idx_pt,
+    )
+    df_pt.iloc[-2, df_pt.columns.get_loc("Open")] = 102.0
+    df_pt.iloc[-2, df_pt.columns.get_loc("High")] = 108.5
+    df_pt.iloc[-2, df_pt.columns.get_loc("Low")] = 101.0
+    df_pt.iloc[-2, df_pt.columns.get_loc("Close")] = 107.0
+    evs1 = process_paper_exits(test_ledger, "TEST.NS", df_pt, -2, cfg, "[TEST]", notify=False)
+    assert test_ledger["open_positions"][0]["partial_booked"] is True
+    assert test_ledger["open_positions"][0]["sl"] == 100.0
+    # Day 3 dips to 99.5 -> exits remaining 125 qty at Breakeven (100.0)
+    df_pt.iloc[-1, df_pt.columns.get_loc("Open")] = 101.0
+    df_pt.iloc[-1, df_pt.columns.get_loc("High")] = 102.0
+    df_pt.iloc[-1, df_pt.columns.get_loc("Low")] = 99.5
+    df_pt.iloc[-1, df_pt.columns.get_loc("Close")] = 100.5
+    evs2 = process_paper_exits(test_ledger, "TEST.NS", df_pt, -1, cfg, "[TEST]", notify=False)
+    assert len(test_ledger["open_positions"]) == 0 and len(test_ledger["closed_trades"]) == 1
+    assert test_ledger["closed_trades"][0]["status"] == "🛡️ BREAKEVEN EXIT"
+    assert test_ledger["realized_pnl"] > 0, f"Expected positive realized pnl after 50% booking, got {test_ledger}"
 
     prefix = cfg["telegram"]["alert_prefix"]
     log.info(
