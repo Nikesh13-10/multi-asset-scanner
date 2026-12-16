@@ -691,12 +691,14 @@ def format_telegram_message(prefix: str, market: str, symbol: str, sig: Dict) ->
         )
 
     arrow = "🟢 BUY" if sig["direction"] == "BUY" else "🔴 SELL"
+    ext_line = f"⚠️ {sig['extended_note']}\n" if sig.get("extended") else ""
     return (
         f"{prefix} {arrow} | {mode_tag} ({sig['timeframe'].upper()})\n"
         f"Asset: {display_sym} [{market}]\n"
         f"Entry Price: {sig['price']}\n"
         f"Stop Loss (SL): {sig['sl']}\n"
-        f"Target: {sig['target']}\n"
+        f"Ref Target (2.5R): {sig['target']} (Paper: 50% @ 1.5R + ♾️ 20EMA Trail)\n"
+        f"{ext_line}"
         f"Setup: {sig['reason']}\n"
         f"Candle: {sig['candle_ts']}\n"
         f"Time: {now_ist}"
@@ -727,26 +729,71 @@ def send_telegram(cfg: Dict, text: str) -> bool:
 
 
 # ---------------------------------------------------------------------------
-# Auto Paper Trading Engine (NSE Stocks Only | ₹1.50L Capital | ₹1.00L Basket | 50% @ 1.5R)
+# Auto Paper Trading Engine (Playbook v2: ₹3L Cap | ₹50k/Trade | 5/Day | Nifty Tide | No-Chase | ♾️ 20EMA Trail)
 # ---------------------------------------------------------------------------
+
+def get_nifty_market_tide(df_nifty: Optional[pd.DataFrame], cfg: Dict, eval_idx: int = -1) -> Dict:
+    """Computes Nifty 50 Market Tide (BULL vs WEAK) vs 20 EMA for automatic defensive sizing."""
+    pt = cfg.get("paper_trading", {})
+    weak_mult = float(pt.get("nifty_weak_size_multiplier", 0.5))
+    if df_nifty is None or len(df_nifty) < 25:
+        return {"regime": "BULL", "close": 0.0, "ema20": 0.0, "size_mult": 1.0}
+    pos = len(df_nifty) + eval_idx if eval_idx < 0 else eval_idx
+    if pos < 20 or pos >= len(df_nifty):
+        return {"regime": "BULL", "close": 0.0, "ema20": 0.0, "size_mult": 1.0}
+    c = float(df_nifty["Close"].iloc[pos])
+    ema20 = float(calc_ema(df_nifty["Close"], 20).iloc[pos])
+    is_bull = c >= ema20
+    return {
+        "regime": "BULL" if is_bull else "WEAK",
+        "close": round(c, 2),
+        "ema20": round(ema20, 2),
+        "size_mult": 1.0 if is_bull else weak_mult,
+    }
+
+
+def check_extension_guard(df_daily: Optional[pd.DataFrame], eval_idx: int, cfg: Dict) -> Tuple[bool, str]:
+    """Minervini/Livermore No-Chase Guard: flags candles with >7% 1D jump or >8% above 20 EMA."""
+    if df_daily is None or len(df_daily) < 25:
+        return False, ""
+    pt = cfg.get("paper_trading", {})
+    max_1d = float(pt.get("max_1d_gain_pct", 7.0))
+    max_dist = float(pt.get("max_ema20_dist_pct", 8.0))
+    pos = len(df_daily) + eval_idx if eval_idx < 0 else eval_idx
+    if pos < 20 or pos >= len(df_daily):
+        return False, ""
+    c = float(df_daily["Close"].iloc[pos])
+    prev_c = float(df_daily["Close"].iloc[pos - 1])
+    ema20 = float(calc_ema(df_daily["Close"], 20).iloc[pos])
+    if prev_c <= 0 or ema20 <= 0:
+        return False, ""
+    gain_1d = ((c / prev_c) - 1.0) * 100.0
+    dist_ema20 = ((c / ema20) - 1.0) * 100.0
+    if gain_1d > max_1d or dist_ema20 > max_dist:
+        return True, f"EXTENDED — WAIT FOR RETEST (1D {gain_1d:+.1f}% | {dist_ema20:+.1f}% above 20 EMA)"
+    return False, ""
+
 
 def load_paper_ledger(cfg: Dict, path: Path = PAPER_FILE) -> Dict:
     pt = cfg.get("paper_trading", {})
-    default_cap = float(pt.get("virtual_capital_inr", 150000))
-    default_basket = float(pt.get("max_deployed_basket_inr", 100000))
+    default_cap = float(pt.get("virtual_capital_inr", 300000))
+    default_basket = float(pt.get("max_deployed_basket_inr", 250000))
     ledger = load_json(path)
     if not ledger or "open_positions" not in ledger:
         ledger = {
             "virtual_capital_inr": default_cap,
             "max_deployed_basket_inr": default_basket,
+            "market_regime": "BULL",
             "realized_pnl": 0.0,
             "open_positions": [],
             "closed_trades": [],
             "last_updated": datetime.now(IST).strftime("%Y-%m-%d %H:%M IST"),
         }
     else:
-        ledger.setdefault("virtual_capital_inr", default_cap)
-        ledger.setdefault("max_deployed_basket_inr", default_basket)
+        # Always sync updated capital / basket limits from config
+        ledger["virtual_capital_inr"] = default_cap
+        ledger["max_deployed_basket_inr"] = default_basket
+        ledger.setdefault("market_regime", "BULL")
         ledger.setdefault("realized_pnl", 0.0)
         ledger.setdefault("open_positions", [])
         ledger.setdefault("closed_trades", [])
@@ -760,6 +807,12 @@ def _paper_deployed_inr(ledger: Dict) -> float:
     )
 
 
+def _count_trades_opened_on_date(ledger: Dict, candle_ts: str) -> int:
+    c_open = sum(1 for p in ledger.get("open_positions", []) if p.get("entry_date") == candle_ts)
+    c_closed = sum(1 for t in ledger.get("closed_trades", []) if t.get("entry_date") == candle_ts)
+    return c_open + c_closed
+
+
 def open_paper_trade(
     ledger: Dict,
     market: str,
@@ -767,9 +820,10 @@ def open_paper_trade(
     sig: Dict,
     cfg: Dict,
     prefix: str,
+    nifty_tide: Optional[Dict] = None,
     notify: bool = True,
 ) -> Optional[Dict]:
-    """Automatically opens a virtual NSE BUY swing paper trade using Van Tharp risk sizing."""
+    """Automatically opens a virtual NSE BUY paper trade with Nifty Tide sizing, 5/day cap & No-Chase guard."""
     pt = cfg.get("paper_trading", {})
     if not pt.get("enabled", True):
         return None
@@ -778,7 +832,19 @@ def open_paper_trade(
     if sig.get("direction") not in pt.get("directions", ["BUY"]):
         return None
 
-    # One open paper position per stock symbol to avoid double-counting in the basket
+    # Playbook No-Chase Guard
+    if sig.get("extended"):
+        log.info("PAPER SKIP (Extended / No-Chase): %s — %s", symbol, sig.get("extended_note", ""))
+        return None
+
+    # Daily New Trade Limit (default 5 trades/day)
+    max_per_day = int(pt.get("max_new_trades_per_day", 5))
+    opened_today = _count_trades_opened_on_date(ledger, sig["candle_ts"])
+    if opened_today >= max_per_day:
+        log.info("PAPER SKIP (Daily Limit %d/%d reached for %s): %s", opened_today, max_per_day, sig["candle_ts"], symbol)
+        return None
+
+    # One open paper position per stock symbol
     if any(p["symbol"] == symbol for p in ledger["open_positions"]):
         return None
 
@@ -788,15 +854,19 @@ def open_paper_trade(
     if entry <= 0 or sl >= entry:
         return None
 
-    max_basket = float(pt.get("max_deployed_basket_inr", 100000))
-    risk_budget = float(pt.get("risk_per_trade_inr", 2000))
-    max_per_stock = float(pt.get("max_per_stock_inr", 25000))
+    tide = nifty_tide or {"regime": "BULL", "size_mult": 1.0}
+    mult = float(tide.get("size_mult", 1.0))
+    regime = tide.get("regime", "BULL")
+
+    max_basket = float(pt.get("max_deployed_basket_inr", 250000)) * mult
+    risk_budget = float(pt.get("risk_per_trade_inr", 4000)) * mult
+    max_per_stock = float(pt.get("max_per_stock_inr", 50000)) * mult
     partial_r = float(pt.get("partial_book_r", 1.5))
 
     deployed = _paper_deployed_inr(ledger)
     avail_basket = max_basket - deployed
     if avail_basket < max(entry, 5000.0):
-        log.info("PAPER SKIP (Basket Full %.0f/%.0f): %s", deployed, max_basket, symbol)
+        log.info("PAPER SKIP (Basket Full %.0f/%.0f [%s]): %s", deployed, max_basket, regime, symbol)
         return None
 
     risk_per_share = max(entry - sl, entry * 0.015)
@@ -817,6 +887,7 @@ def open_paper_trade(
         "market": market,
         "mode": sig["mode"],
         "direction": "BUY",
+        "market_regime": regime,
         "entry_date": sig["candle_ts"],
         "entry_price": round(entry, 4),
         "init_qty": qty,
@@ -838,15 +909,16 @@ def open_paper_trade(
     ledger["open_positions"].append(pos)
 
     if notify:
+        size_tag = "Full Size (Nifty BULL)" if regime == "BULL" else "⚠️ 50% Defensive Size (Nifty WEAK)"
         msg = (
             f"📝 {prefix} AUTO PAPER ENTRY | {_format_mode_tag(sig['mode'])}\n"
-            f"Stock: {display_sym} [NSE]\n"
+            f"Stock: {display_sym} [NSE] | {size_tag}\n"
             f"Qty: {qty} @ ₹{entry:.2f} (Invested: ₹{invested:,.0f})\n"
-            f"SL: ₹{sl:.2f} | 50% Book (1.5R): ₹{partial_target:.2f} | Target (2.5R): ₹{target:.2f}\n"
-            f"Basket Deployed: ₹{_paper_deployed_inr(ledger):,.0f} / ₹{max_basket:,.0f}"
+            f"SL: ₹{sl:.2f} | 50% Book (1.5R): ₹{partial_target:.2f} | Rest: ♾️ 20 EMA Trail\n"
+            f"Today: {opened_today + 1}/{max_per_day} Trades | Basket: ₹{_paper_deployed_inr(ledger):,.0f} / ₹{max_basket:,.0f}"
         )
         send_telegram(cfg, msg)
-    log.info("PAPER OPENED: %s Qty %d @ %.2f (Invested %.0f)", display_sym, qty, entry, invested)
+    log.info("PAPER OPENED [%s]: %s Qty %d @ %.2f (Invested %.0f)", regime, display_sym, qty, entry, invested)
     return pos
 
 
@@ -859,7 +931,7 @@ def process_paper_exits(
     prefix: str,
     notify: bool = True,
 ) -> List[str]:
-    """Updates live mark-to-market, processes 50% partial booking @ 1.5R (SL->Cost), and auto-exits."""
+    """Updates live MTM, books 50% @ 1.5R (SL->Cost), and trails remaining 50% unlimited on 20 EMA."""
     events: List[str] = []
     if df_d is None or len(df_d) < 25:
         return events
@@ -867,6 +939,7 @@ def process_paper_exits(
     pt = cfg.get("paper_trading", {})
     partial_pct = float(pt.get("partial_book_pct", 0.5))
     move_sl_cost = bool(pt.get("move_sl_to_cost_after_partial", True))
+    unlimited_trail = bool(pt.get("unlimited_ema20_trail", True))
 
     pos_idx = len(df_d) + eval_idx if eval_idx < 0 else eval_idx
     if pos_idx < 20 or pos_idx >= len(df_d):
@@ -885,7 +958,6 @@ def process_paper_exits(
             still_open.append(pos)
             continue
 
-        # Do not evaluate exit on the exact entry candle
         if candle_ts <= pos["entry_date"]:
             still_open.append(pos)
             continue
@@ -947,11 +1019,11 @@ def process_paper_exits(
                     cfg,
                     f"💰 {prefix} PAPER 50% PROFIT BOOKED (1.5R) | {_format_mode_tag(pos['mode'])}\n"
                     f"Stock: {display_sym} | Booked {book_qty} qty @ ₹{book_price:.2f} (Profit: ₹{p_pnl:+,.0f})\n"
-                    f"Remaining {rem_qty} qty SL moved to COST (₹{sl:.2f}) — Risk-Free Ride!",
+                    f"Remaining {rem_qty} qty SL moved to COST (₹{sl:.2f}) — ♾️ Unlimited 20 EMA Trail Active!",
                 )
 
-        # 3. Check Full Target Hit (2.5R)
-        if h >= target:
+        # 3. Fixed Target Exit ONLY if unlimited_ema20_trail is disabled
+        if (not unlimited_trail) and h >= target:
             exit_p = max(o, target) if o > target else target
             rem_pnl = round((exit_p - entry) * rem_qty, 2)
             total_pnl = round(float(pos.get("partial_pnl", 0.0)) + rem_pnl, 2)
@@ -977,7 +1049,7 @@ def process_paper_exits(
                 )
             continue
 
-        # 4. Check 20 EMA Trend Reversal Exit
+        # 4. 20 EMA Trend Reversal Exit (captures unlimited upside runners!)
         if c < ema20:
             rem_pnl = round((c - entry) * rem_qty, 2)
             total_pnl = round(float(pos.get("partial_pnl", 0.0)) + rem_pnl, 2)
@@ -988,15 +1060,15 @@ def process_paper_exits(
                 "exit_price": round(c, 4),
                 "total_pnl": total_pnl,
                 "return_pct": round((total_pnl / float(pos["invested_inr"])) * 100.0, 2),
-                "status": "🔄 20EMA EXIT",
+                "status": "🏆 20EMA TRAIL EXIT" if total_pnl > 0 else "🔄 20EMA EXIT",
                 "rem_qty": 0,
             })
             ledger["closed_trades"].append(closed)
-            events.append(f"{display_sym}: 🔄 20EMA EXIT ({total_pnl:+.0f})")
+            events.append(f"{display_sym}: {closed['status']} ({total_pnl:+.0f})")
             if notify:
                 send_telegram(
                     cfg,
-                    f"🔄 20 EMA EXIT | 📝 PAPER CLOSED ({_format_mode_tag(pos['mode'])})\n"
+                    f"{closed['status']} | 📝 PAPER CLOSED ({_format_mode_tag(pos['mode'])})\n"
                     f"Stock: {display_sym} | Exit: ₹{c:.2f} (Entry: ₹{entry:.2f})\n"
                     f"Trade Net P&L: ₹{total_pnl:+,.0f} ({closed['return_pct']:+.2f}%)\n"
                     f"Total Realized P&L: ₹{ledger['realized_pnl']:+,.0f}",
@@ -1039,7 +1111,9 @@ def run_full_scan(cfg: Dict, state: Dict) -> int:
     comm_syms = watch.get("commodities", [])
     crypto_syms = watch.get("crypto_binance", [])
 
+    nifty_sym = settings.get("nifty_benchmark_symbol", "^NSEI")
     yf_list = nse_syms + comm_syms
+    yf_daily_list = [nifty_sym] + yf_list
     log.info(
         "Batch downloading data for %d NSE + %d Commodities + %d Crypto...",
         len(nse_syms),
@@ -1047,10 +1121,19 @@ def run_full_scan(cfg: Dict, state: Dict) -> int:
         len(crypto_syms),
     )
     yf_data = {
-        "1d": fetch_yfinance_batch(yf_list, "1d", batch_size=batch_size, delay=delay),
+        "1d": fetch_yfinance_batch(yf_daily_list, "1d", batch_size=batch_size, delay=delay),
         "1w": fetch_yfinance_batch(yf_list, "1w", batch_size=batch_size, delay=delay) if enable_eb else {},
         "1m": fetch_yfinance_batch(yf_list, "1m", batch_size=batch_size, delay=delay) if enable_eb else {},
     }
+
+    df_nifty = yf_data["1d"].get(nifty_sym)
+    nifty_idx = get_daily_eval_offset(df_nifty, "NSE", include_live=False)
+    nifty_tide = get_nifty_market_tide(df_nifty, cfg, eval_idx=nifty_idx)
+    paper_ledger["market_regime"] = nifty_tide["regime"]
+    log.info(
+        "Nifty 50 Market Tide: %s (Close %.2f vs 20 EMA %.2f -> Paper Size %.0f%%)",
+        nifty_tide["regime"], nifty_tide["close"], nifty_tide["ema20"], nifty_tide["size_mult"] * 100,
+    )
 
     crypto_data: Dict[str, Dict[str, Optional[pd.DataFrame]]] = {"1d": {}, "1w": {}, "1m": {}}
     if crypto_syms:
@@ -1124,6 +1207,11 @@ def run_full_scan(cfg: Dict, state: Dict) -> int:
             if state.get(dedup_key) == sig["candle_ts"]:
                 continue
 
+            if market == "NSE" and sig["direction"] == "BUY":
+                is_ext, ext_note = check_extension_guard(df_d, d_idx, cfg)
+                sig["extended"] = is_ext
+                sig["extended_note"] = ext_note
+
             send_telegram(cfg, format_telegram_message(prefix, market, symbol, sig))
             state[dedup_key] = sig["candle_ts"]
             active_map[f"{symbol}|{mode_key}"] = {
@@ -1135,8 +1223,8 @@ def run_full_scan(cfg: Dict, state: Dict) -> int:
             }
             alerts_sent += 1
             log.info("ALERT SENT: %s %s %s @ %s", symbol, mode_key, sig["direction"], sig["price"])
-            # Auto-open paper trade for NSE BUY alerts
-            open_paper_trade(paper_ledger, market, symbol, sig, cfg, prefix, notify=True)
+            # Auto-open paper trade for NSE BUY alerts (respects Nifty Tide, No-Chase, 5/day limit)
+            open_paper_trade(paper_ledger, market, symbol, sig, cfg, prefix, nifty_tide=nifty_tide, notify=True)
 
     paper_ledger["last_updated"] = datetime.now(IST).strftime("%Y-%m-%d %H:%M IST")
     save_json(PAPER_FILE, paper_ledger)
@@ -1496,43 +1584,55 @@ def run_self_test(cfg: Dict) -> None:
     )
     assert len(bt_trades) >= 1 and "Return %" in bt_trades[0], f"Expected backtest trade, got {bt_trades}"
 
-    # Test Auto Paper Trader (Entry + 50% Partial Booking @ 1.5R + SL->Cost + Breakeven Exit)
+    # Test Auto Paper Trader v2 (₹3L Cap, ₹50k/Trade, 5/Day Cap, Nifty WEAK 50% Size, No-Chase, Unlimited 20EMA Trail)
     test_ledger = {
-        "virtual_capital_inr": 150000.0,
-        "max_deployed_basket_inr": 100000.0,
+        "virtual_capital_inr": 300000.0,
+        "max_deployed_basket_inr": 250000.0,
+        "market_regime": "BULL",
         "realized_pnl": 0.0,
         "open_positions": [],
         "closed_trades": [],
         "last_updated": "",
     }
-    test_sig = {
-        "mode": "NR7-BREAKOUT", "direction": "BUY", "candle_ts": "2026-10-01",
-        "price": 100.0, "sl": 95.0, "target": 112.5,
-    }
-    opened = open_paper_trade(test_ledger, "NSE", "TEST.NS", test_sig, cfg, "[TEST]", notify=False)
-    assert opened is not None and opened["init_qty"] == 250, f"Expected 250 qty (₹25k cap), got {opened}"
-    # Day 2 hits 1.5R (107.5) -> books 50% (125 qty) and moves SL to 100.0
-    idx_pt = pd.date_range("2026-09-10", periods=30, freq="B", tz=IST)
+    bull_tide = {"regime": "BULL", "size_mult": 1.0}
+    weak_tide = {"regime": "WEAK", "size_mult": 0.5}
+
+    # 1) Normal BULL entry -> ₹50,000 cap -> 500 qty @ ₹100 (SL ₹92 -> ₹8 risk -> ₹4000/8 = 500 qty)
+    sig_bull = {"mode": "NR7-BREAKOUT", "direction": "BUY", "candle_ts": "2026-10-01", "price": 100.0, "sl": 92.0, "target": 120.0}
+    opened = open_paper_trade(test_ledger, "NSE", "TEST.NS", sig_bull, cfg, "[TEST]", nifty_tide=bull_tide, notify=False)
+    assert opened is not None and opened["init_qty"] == 500, f"Expected 500 qty (₹50k), got {opened}"
+
+    # 2) No-Chase Extended Guard -> must skip
+    sig_ext = dict(sig_bull, extended=True, extended_note="EXTENDED")
+    assert open_paper_trade(test_ledger, "NSE", "EXT.NS", sig_ext, cfg, "[TEST]", nifty_tide=bull_tide, notify=False) is None
+
+    # 3) Nifty WEAK -> 50% defensive sizing (₹25,000 cap -> 250 qty)
+    opened_weak = open_paper_trade(test_ledger, "NSE", "WEAKTEST.NS", sig_bull, cfg, "[TEST]", nifty_tide=weak_tide, notify=False)
+    assert opened_weak is not None and opened_weak["init_qty"] == 250, f"Expected 250 qty in WEAK market, got {opened_weak}"
+
+    # 4) Daily limit 5 trades/day -> open 3 more (total 5), 6th must be skipped
+    for k in range(3):
+        o_k = open_paper_trade(test_ledger, "NSE", f"DAY{k}.NS", sig_bull, cfg, "[TEST]", nifty_tide=bull_tide, notify=False)
+        assert o_k is not None
+    assert open_paper_trade(test_ledger, "NSE", "DAY6.NS", sig_bull, cfg, "[TEST]", nifty_tide=bull_tide, notify=False) is None
+
+    # 5) Unlimited 20EMA Runner: Day 2 hits 1.5R (112) -> books 50%; Day 3 rockets to 135 (past 2.5R=120!) and STAYS OPEN; Day 4 breaks 20EMA -> exits with big profit
+    idx_pt = pd.date_range("2026-09-10", periods=32, freq="B", tz=IST)
     df_pt = pd.DataFrame(
-        {"Open": np.full(30, 100.0), "High": np.full(30, 101.0), "Low": np.full(30, 99.0), "Close": np.full(30, 100.0), "Volume": np.full(30, 500000.0)},
+        {"Open": np.full(32, 100.0), "High": np.full(32, 101.0), "Low": np.full(32, 99.0), "Close": np.full(32, 100.0), "Volume": np.full(32, 500000.0)},
         index=idx_pt,
     )
-    df_pt.iloc[-2, df_pt.columns.get_loc("Open")] = 102.0
-    df_pt.iloc[-2, df_pt.columns.get_loc("High")] = 108.5
-    df_pt.iloc[-2, df_pt.columns.get_loc("Low")] = 101.0
-    df_pt.iloc[-2, df_pt.columns.get_loc("Close")] = 107.0
-    evs1 = process_paper_exits(test_ledger, "TEST.NS", df_pt, -2, cfg, "[TEST]", notify=False)
-    assert test_ledger["open_positions"][0]["partial_booked"] is True
-    assert test_ledger["open_positions"][0]["sl"] == 100.0
-    # Day 3 dips to 99.5 -> exits remaining 125 qty at Breakeven (100.0)
-    df_pt.iloc[-1, df_pt.columns.get_loc("Open")] = 101.0
-    df_pt.iloc[-1, df_pt.columns.get_loc("High")] = 102.0
-    df_pt.iloc[-1, df_pt.columns.get_loc("Low")] = 99.5
-    df_pt.iloc[-1, df_pt.columns.get_loc("Close")] = 100.5
-    evs2 = process_paper_exits(test_ledger, "TEST.NS", df_pt, -1, cfg, "[TEST]", notify=False)
-    assert len(test_ledger["open_positions"]) == 0 and len(test_ledger["closed_trades"]) == 1
-    assert test_ledger["closed_trades"][0]["status"] == "🛡️ BREAKEVEN EXIT"
-    assert test_ledger["realized_pnl"] > 0, f"Expected positive realized pnl after 50% booking, got {test_ledger}"
+    df_pt.iloc[-3] = [104.0, 113.0, 103.0, 112.0, 500000.0]  # Hits 1.5R (112.0) -> 50% booked + SL->100
+    df_pt.iloc[-2] = [115.0, 136.0, 114.0, 135.0, 500000.0]  # Passes 2.5R (120.0) -> MUST STAY OPEN (Unlimited Trail)
+    df_pt.iloc[-1] = [105.0, 106.0, 101.0, 102.0, 500000.0]  # Closes below 20EMA (~104.5) -> 20EMA Trail Exit
+    process_paper_exits(test_ledger, "TEST.NS", df_pt, -3, cfg, "[TEST]", notify=False)
+    t_pos = [x for x in test_ledger["open_positions"] if x["symbol"] == "TEST.NS"][0]
+    assert t_pos["partial_booked"] is True and t_pos["sl"] == 100.0
+    process_paper_exits(test_ledger, "TEST.NS", df_pt, -2, cfg, "[TEST]", notify=False)
+    assert any(x["symbol"] == "TEST.NS" for x in test_ledger["open_positions"]), "Must stay open past 2.5R for Unlimited 20EMA Trail!"
+    process_paper_exits(test_ledger, "TEST.NS", df_pt, -1, cfg, "[TEST]", notify=False)
+    assert not any(x["symbol"] == "TEST.NS" for x in test_ledger["open_positions"])
+    assert test_ledger["closed_trades"][-1]["status"] == "🏆 20EMA TRAIL EXIT"
 
     prefix = cfg["telegram"]["alert_prefix"]
     log.info(
