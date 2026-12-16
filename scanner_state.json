@@ -1,0 +1,60 @@
+{
+  "active_positions": {
+    "LT.NS|EARLY-BOSS": {
+      "mode": "EARLY-BOSS",
+      "direction": "BUY",
+      "entry_price": 4261.0,
+      "sl": 4152.703,
+      "candle_ts": "2026-12-15"
+    },
+    "BAJAJ-AUTO.NS|20EMA-PULLBACK": {
+      "mode": "20EMA-PULLBACK",
+      "direction": "BUY",
+      "entry_price": 10763.0,
+      "sl": 10207.1007,
+      "candle_ts": "2026-12-15"
+    },
+    "MPHASIS.NS|20EMA-PULLBACK": {
+      "mode": "20EMA-PULLBACK",
+      "direction": "BUY",
+      "entry_price": 2524.8,
+      "sl": 2348.2907,
+      "candle_ts": "2026-12-15"
+    },
+    "GRANULES.NS|20EMA-PULLBACK": {
+      "mode": "20EMA-PULLBACK",
+      "direction": "BUY",
+      "entry_price": 864.9,
+      "sl": 815.1435,
+      "candle_ts": "2026-12-15"
+    },
+    "PGEL.NS|20EMA-PULLBACK": {
+      "mode": "20EMA-PULLBACK",
+      "direction": "BUY",
+      "entry_price": 570.0,
+      "sl": 529.6475,
+      "candle_ts": "2026-12-15"
+    },
+    "SURYAROSNI.NS|EARLY-BOSS": {
+      "mode": "EARLY-BOSS",
+      "direction": "SELL",
+      "entry_price": 193.8,
+      "sl": 202.6,
+      "candle_ts": "2026-12-15"
+    },
+    "NOCIL.NS|EARLY-BOSS": {
+      "mode": "EARLY-BOSS",
+      "direction": "SELL",
+      "entry_price": 128.3,
+      "sl": 135.2362,
+      "candle_ts": "2026-12-15"
+    }
+  },
+  "LT.NS|EARLY-BOSS|BUY": "2026-12-15",
+  "BAJAJ-AUTO.NS|20EMA-PULLBACK|BUY": "2026-12-15",
+  "MPHASIS.NS|20EMA-PULLBACK|BUY": "2026-12-15",
+  "GRANULES.NS|20EMA-PULLBACK|BUY": "2026-12-15",
+  "PGEL.NS|20EMA-PULLBACK|BUY": "2026-12-15",
+  "SURYAROSNI.NS|EARLY-BOSS|SELL": "2026-12-15",
+  "NOCIL.NS|EARLY-BOSS|SELL": "2026-12-15"
+}
