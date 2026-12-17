@@ -35,13 +35,6 @@
       "sl": 135.2362,
       "candle_ts": "2026-12-15"
     },
-    "IPCALAB.NS|20EMA-PULLBACK": {
-      "mode": "20EMA-PULLBACK",
-      "direction": "BUY",
-      "entry_price": 1883.9,
-      "sl": 1753.0064,
-      "candle_ts": "2026-12-17"
-    },
     "MOTILALOFS.NS|20EMA-PULLBACK": {
       "mode": "20EMA-PULLBACK",
       "direction": "BUY",
@@ -70,26 +63,40 @@
       "sl": 1551.0763,
       "candle_ts": "2026-12-17"
     },
-    "ORIENTELEC.NS|20EMA-PULLBACK": {
+    "BHEL.NS|20EMA-PULLBACK": {
       "mode": "20EMA-PULLBACK",
       "direction": "BUY",
-      "entry_price": 195.44,
-      "sl": 179.5196,
-      "candle_ts": "2026-12-17"
+      "entry_price": 447.05,
+      "sl": 420.8179,
+      "candle_ts": "2026-12-16"
     },
-    "ORIENTELEC.NS|SUPERTREND-FLIP": {
-      "mode": "SUPERTREND-FLIP",
-      "direction": "BUY",
-      "entry_price": 195.44,
-      "sl": 162.9304,
-      "candle_ts": "2026-12-17"
-    },
-    "APARINDS.NS|20EMA-PULLBACK": {
+    "FSL.NS|20EMA-PULLBACK": {
       "mode": "20EMA-PULLBACK",
       "direction": "BUY",
-      "entry_price": 15492.0,
-      "sl": 14234.4801,
-      "candle_ts": "2026-12-17"
+      "entry_price": 299.55,
+      "sl": 280.6221,
+      "candle_ts": "2026-12-16"
+    },
+    "DATAPATTNS.NS|NR7-BREAKOUT": {
+      "mode": "NR7-BREAKOUT",
+      "direction": "BUY",
+      "entry_price": 5049.0,
+      "sl": 4495.3147,
+      "candle_ts": "2026-12-16"
+    },
+    "KOLTEPATIL.NS|NR7-BREAKOUT": {
+      "mode": "NR7-BREAKOUT",
+      "direction": "BUY",
+      "entry_price": 500.25,
+      "sl": 460.5083,
+      "candle_ts": "2026-12-16"
+    },
+    "KOLTEPATIL.NS|20EMA-PULLBACK": {
+      "mode": "20EMA-PULLBACK",
+      "direction": "BUY",
+      "entry_price": 500.25,
+      "sl": 456.0926,
+      "candle_ts": "2026-12-16"
     }
   },
   "LT.NS|EARLY-BOSS|BUY": "2026-12-15",
@@ -106,5 +113,10 @@
   "SYRMA.NS|20EMA-PULLBACK|BUY": "2026-12-17",
   "ORIENTELEC.NS|20EMA-PULLBACK|BUY": "2026-12-17",
   "ORIENTELEC.NS|SUPERTREND-FLIP|BUY": "2026-12-17",
-  "APARINDS.NS|20EMA-PULLBACK|BUY": "2026-12-17"
+  "APARINDS.NS|20EMA-PULLBACK|BUY": "2026-12-17",
+  "BHEL.NS|20EMA-PULLBACK|BUY": "2026-12-16",
+  "FSL.NS|20EMA-PULLBACK|BUY": "2026-12-16",
+  "DATAPATTNS.NS|NR7-BREAKOUT|BUY": "2026-12-16",
+  "KOLTEPATIL.NS|NR7-BREAKOUT|BUY": "2026-12-16",
+  "KOLTEPATIL.NS|20EMA-PULLBACK|BUY": "2026-12-16"
 }

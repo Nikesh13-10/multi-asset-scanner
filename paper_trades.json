@@ -133,8 +133,34 @@
       "last_price": 15492.0,
       "last_date": "2026-12-17",
       "unrealized_pnl": 0.0
+    },
+    {
+      "id": "BHEL_2026-12-16_20EMA-PULLBACK",
+      "symbol": "BHEL.NS",
+      "display_sym": "BHEL",
+      "market": "NSE",
+      "mode": "20EMA-PULLBACK",
+      "direction": "BUY",
+      "market_regime": "BULL",
+      "entry_date": "2026-12-16",
+      "entry_price": 447.05,
+      "init_qty": 16,
+      "rem_qty": 16,
+      "invested_inr": 7152.8,
+      "init_sl": 420.8179,
+      "sl": 420.8179,
+      "partial_target": 486.3981,
+      "target": 512.6302,
+      "partial_booked": false,
+      "partial_qty": 0,
+      "partial_exit_price": null,
+      "partial_exit_date": null,
+      "partial_pnl": 0.0,
+      "last_price": 447.05,
+      "last_date": "2026-12-16",
+      "unrealized_pnl": 0.0
     }
   ],
   "closed_trades": [],
-  "last_updated": "2026-12-17 16:23 IST"
+  "last_updated": "2026-12-18 01:58 IST"
 }
