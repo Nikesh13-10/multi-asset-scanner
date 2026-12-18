@@ -26,9 +26,9 @@
       "partial_exit_price": null,
       "partial_exit_date": null,
       "partial_pnl": 0.0,
-      "last_price": 1883.9,
-      "last_date": "2026-12-17",
-      "unrealized_pnl": 0.0
+      "last_price": 1873.1,
+      "last_date": "2026-12-18",
+      "unrealized_pnl": -280.8
     },
     {
       "id": "MOTILALOFS_2026-12-17_20EMA-PULLBACK",
@@ -52,9 +52,9 @@
       "partial_exit_price": null,
       "partial_exit_date": null,
       "partial_pnl": 0.0,
-      "last_price": 1286.7,
-      "last_date": "2026-12-17",
-      "unrealized_pnl": 0.0
+      "last_price": 1316.7,
+      "last_date": "2026-12-18",
+      "unrealized_pnl": 1140.0
     },
     {
       "id": "HONASA_2026-12-17_20EMA-PULLBACK",
@@ -78,9 +78,9 @@
       "partial_exit_price": null,
       "partial_exit_date": null,
       "partial_pnl": 0.0,
-      "last_price": 558.85,
-      "last_date": "2026-12-17",
-      "unrealized_pnl": 0.0
+      "last_price": 572.3,
+      "last_date": "2026-12-18",
+      "unrealized_pnl": 1197.05
     },
     {
       "id": "SYRMA_2026-12-17_NR7-BREAKOUT",
@@ -104,9 +104,9 @@
       "partial_exit_price": null,
       "partial_exit_date": null,
       "partial_pnl": 0.0,
-      "last_price": 1680.0,
-      "last_date": "2026-12-17",
-      "unrealized_pnl": 0.0
+      "last_price": 1708.5,
+      "last_date": "2026-12-18",
+      "unrealized_pnl": 826.5
     },
     {
       "id": "APARINDS_2026-12-17_20EMA-PULLBACK",
@@ -130,9 +130,9 @@
       "partial_exit_price": null,
       "partial_exit_date": null,
       "partial_pnl": 0.0,
-      "last_price": 15492.0,
-      "last_date": "2026-12-17",
-      "unrealized_pnl": 0.0
+      "last_price": 16113.0,
+      "last_date": "2026-12-18",
+      "unrealized_pnl": 1863.0
     },
     {
       "id": "BHEL_2026-12-16_20EMA-PULLBACK",
@@ -156,11 +156,11 @@
       "partial_exit_price": null,
       "partial_exit_date": null,
       "partial_pnl": 0.0,
-      "last_price": 447.05,
-      "last_date": "2026-12-16",
-      "unrealized_pnl": 0.0
+      "last_price": 454.75,
+      "last_date": "2026-12-18",
+      "unrealized_pnl": 123.2
     }
   ],
   "closed_trades": [],
-  "last_updated": "2026-12-18 01:58 IST"
+  "last_updated": "2026-12-18 15:47 IST"
 }
