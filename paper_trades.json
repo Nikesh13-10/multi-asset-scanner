@@ -156,11 +156,11 @@
       "partial_exit_price": null,
       "partial_exit_date": null,
       "partial_pnl": 0.0,
-      "last_price": 455.7,
-      "last_date": "2026-12-17",
-      "unrealized_pnl": 138.4
+      "last_price": 454.75,
+      "last_date": "2026-12-18",
+      "unrealized_pnl": 123.2
     }
   ],
   "closed_trades": [],
-  "last_updated": "2026-12-19 01:58 IST"
+  "last_updated": "2026-12-19 15:27 IST"
 }
