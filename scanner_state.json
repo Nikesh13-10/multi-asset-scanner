@@ -175,13 +175,6 @@
       "sl": 1456.4428,
       "candle_ts": "2026-12-21"
     },
-    "MIDHANI.NS|20EMA-PULLBACK": {
-      "mode": "20EMA-PULLBACK",
-      "direction": "BUY",
-      "entry_price": 402.05,
-      "sl": 373.8475,
-      "candle_ts": "2026-12-21"
-    },
     "LUMAXTECH.NS|NR7-BREAKOUT": {
       "mode": "NR7-BREAKOUT",
       "direction": "BUY",
@@ -194,20 +187,6 @@
       "direction": "BUY",
       "entry_price": 2486.5,
       "sl": 2294.1967,
-      "candle_ts": "2026-12-21"
-    },
-    "ENGINERSIN.NS|20EMA-PULLBACK": {
-      "mode": "20EMA-PULLBACK",
-      "direction": "BUY",
-      "entry_price": 325.65,
-      "sl": 299.9441,
-      "candle_ts": "2026-12-21"
-    },
-    "ENGINERSIN.NS|EARLY-BOSS": {
-      "mode": "EARLY-BOSS",
-      "direction": "BUY",
-      "entry_price": 325.65,
-      "sl": 303.05,
       "candle_ts": "2026-12-21"
     }
   },
