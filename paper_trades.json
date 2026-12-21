@@ -1,35 +1,9 @@
 {
   "virtual_capital_inr": 300000.0,
   "max_deployed_basket_inr": 250000.0,
-  "market_regime": "BULL",
-  "realized_pnl": 0.0,
+  "market_regime": "WEAK",
+  "realized_pnl": -1705.6,
   "open_positions": [
-    {
-      "id": "IPCALAB_2026-12-17_20EMA-PULLBACK",
-      "symbol": "IPCALAB.NS",
-      "display_sym": "IPCALAB",
-      "market": "NSE",
-      "mode": "20EMA-PULLBACK",
-      "direction": "BUY",
-      "market_regime": "BULL",
-      "entry_date": "2026-12-17",
-      "entry_price": 1883.9,
-      "init_qty": 26,
-      "rem_qty": 26,
-      "invested_inr": 48981.4,
-      "init_sl": 1753.0064,
-      "sl": 1753.0064,
-      "partial_target": 2080.2404,
-      "target": 2211.1341,
-      "partial_booked": false,
-      "partial_qty": 0,
-      "partial_exit_price": null,
-      "partial_exit_date": null,
-      "partial_pnl": 0.0,
-      "last_price": 1873.1,
-      "last_date": "2026-12-18",
-      "unrealized_pnl": -280.8
-    },
     {
       "id": "MOTILALOFS_2026-12-17_20EMA-PULLBACK",
       "symbol": "MOTILALOFS.NS",
@@ -52,9 +26,9 @@
       "partial_exit_price": null,
       "partial_exit_date": null,
       "partial_pnl": 0.0,
-      "last_price": 1316.7,
-      "last_date": "2026-12-18",
-      "unrealized_pnl": 1140.0
+      "last_price": 1309.0,
+      "last_date": "2026-12-21",
+      "unrealized_pnl": 847.4
     },
     {
       "id": "HONASA_2026-12-17_20EMA-PULLBACK",
@@ -78,9 +52,9 @@
       "partial_exit_price": null,
       "partial_exit_date": null,
       "partial_pnl": 0.0,
-      "last_price": 572.3,
-      "last_date": "2026-12-18",
-      "unrealized_pnl": 1197.05
+      "last_price": 559.85,
+      "last_date": "2026-12-21",
+      "unrealized_pnl": 89.0
     },
     {
       "id": "SYRMA_2026-12-17_NR7-BREAKOUT",
@@ -104,9 +78,9 @@
       "partial_exit_price": null,
       "partial_exit_date": null,
       "partial_pnl": 0.0,
-      "last_price": 1708.5,
-      "last_date": "2026-12-18",
-      "unrealized_pnl": 826.5
+      "last_price": 1663.0,
+      "last_date": "2026-12-21",
+      "unrealized_pnl": -493.0
     },
     {
       "id": "APARINDS_2026-12-17_20EMA-PULLBACK",
@@ -130,9 +104,9 @@
       "partial_exit_price": null,
       "partial_exit_date": null,
       "partial_pnl": 0.0,
-      "last_price": 16113.0,
-      "last_date": "2026-12-18",
-      "unrealized_pnl": 1863.0
+      "last_price": 15635.0,
+      "last_date": "2026-12-21",
+      "unrealized_pnl": 429.0
     },
     {
       "id": "BHEL_2026-12-16_20EMA-PULLBACK",
@@ -156,11 +130,43 @@
       "partial_exit_price": null,
       "partial_exit_date": null,
       "partial_pnl": 0.0,
-      "last_price": 454.75,
-      "last_date": "2026-12-18",
-      "unrealized_pnl": 123.2
+      "last_price": 452.4,
+      "last_date": "2026-12-21",
+      "unrealized_pnl": 85.6
     }
   ],
-  "closed_trades": [],
-  "last_updated": "2026-12-21 01:25 IST"
+  "closed_trades": [
+    {
+      "id": "IPCALAB_2026-12-17_20EMA-PULLBACK",
+      "symbol": "IPCALAB.NS",
+      "display_sym": "IPCALAB",
+      "market": "NSE",
+      "mode": "20EMA-PULLBACK",
+      "direction": "BUY",
+      "market_regime": "BULL",
+      "entry_date": "2026-12-17",
+      "entry_price": 1883.9,
+      "init_qty": 26,
+      "rem_qty": 0,
+      "invested_inr": 48981.4,
+      "init_sl": 1753.0064,
+      "sl": 1753.0064,
+      "partial_target": 2080.2404,
+      "target": 2211.1341,
+      "partial_booked": false,
+      "partial_qty": 0,
+      "partial_exit_price": null,
+      "partial_exit_date": null,
+      "partial_pnl": 0.0,
+      "last_price": 1873.1,
+      "last_date": "2026-12-18",
+      "unrealized_pnl": -280.8,
+      "exit_date": "2026-12-21",
+      "exit_price": 1818.3,
+      "total_pnl": -1705.6,
+      "return_pct": -3.48,
+      "status": "\ud83d\udd04 20EMA EXIT"
+    }
+  ],
+  "last_updated": "2026-12-21 15:47 IST"
 }

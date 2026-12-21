@@ -14,13 +14,6 @@
       "sl": 815.1435,
       "candle_ts": "2026-12-15"
     },
-    "PGEL.NS|20EMA-PULLBACK": {
-      "mode": "20EMA-PULLBACK",
-      "direction": "BUY",
-      "entry_price": 570.0,
-      "sl": 529.6475,
-      "candle_ts": "2026-12-15"
-    },
     "SURYAROSNI.NS|EARLY-BOSS": {
       "mode": "EARLY-BOSS",
       "direction": "SELL",
@@ -167,6 +160,55 @@
       "entry_price": 16113.0,
       "sl": 14827.303,
       "candle_ts": "2026-12-18"
+    },
+    "HDFCAMC.NS|20EMA-PULLBACK": {
+      "mode": "20EMA-PULLBACK",
+      "direction": "BUY",
+      "entry_price": 2729.3999,
+      "sl": 2588.8259,
+      "candle_ts": "2026-12-21"
+    },
+    "PARAS.NS|NR7-BREAKOUT": {
+      "mode": "NR7-BREAKOUT",
+      "direction": "BUY",
+      "entry_price": 1613.4,
+      "sl": 1456.4428,
+      "candle_ts": "2026-12-21"
+    },
+    "MIDHANI.NS|20EMA-PULLBACK": {
+      "mode": "20EMA-PULLBACK",
+      "direction": "BUY",
+      "entry_price": 402.05,
+      "sl": 373.8475,
+      "candle_ts": "2026-12-21"
+    },
+    "LUMAXTECH.NS|NR7-BREAKOUT": {
+      "mode": "NR7-BREAKOUT",
+      "direction": "BUY",
+      "entry_price": 2486.5,
+      "sl": 2313.427,
+      "candle_ts": "2026-12-21"
+    },
+    "LUMAXTECH.NS|20EMA-PULLBACK": {
+      "mode": "20EMA-PULLBACK",
+      "direction": "BUY",
+      "entry_price": 2486.5,
+      "sl": 2294.1967,
+      "candle_ts": "2026-12-21"
+    },
+    "ENGINERSIN.NS|20EMA-PULLBACK": {
+      "mode": "20EMA-PULLBACK",
+      "direction": "BUY",
+      "entry_price": 325.65,
+      "sl": 299.9441,
+      "candle_ts": "2026-12-21"
+    },
+    "ENGINERSIN.NS|EARLY-BOSS": {
+      "mode": "EARLY-BOSS",
+      "direction": "BUY",
+      "entry_price": 325.65,
+      "sl": 303.05,
+      "candle_ts": "2026-12-21"
     }
   },
   "LT.NS|EARLY-BOSS|BUY": "2026-12-15",
@@ -206,5 +248,12 @@
   "WELCORP.NS|20EMA-PULLBACK|BUY": "2026-12-18",
   "SUMICHEM.NS|SUPERTREND-FLIP|BUY": "2026-12-18",
   "SUDARSCHEM.NS|NR7-BREAKOUT|BUY": "2026-12-18",
-  "SUDARSCHEM.NS|20EMA-PULLBACK|BUY": "2026-12-18"
+  "SUDARSCHEM.NS|20EMA-PULLBACK|BUY": "2026-12-18",
+  "HDFCAMC.NS|20EMA-PULLBACK|BUY": "2026-12-21",
+  "PARAS.NS|NR7-BREAKOUT|BUY": "2026-12-21",
+  "MIDHANI.NS|20EMA-PULLBACK|BUY": "2026-12-21",
+  "LUMAXTECH.NS|NR7-BREAKOUT|BUY": "2026-12-21",
+  "LUMAXTECH.NS|20EMA-PULLBACK|BUY": "2026-12-21",
+  "ENGINERSIN.NS|20EMA-PULLBACK|BUY": "2026-12-21",
+  "ENGINERSIN.NS|EARLY-BOSS|BUY": "2026-12-21"
 }
