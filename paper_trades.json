@@ -1,7 +1,7 @@
 {
   "virtual_capital_inr": 300000.0,
   "max_deployed_basket_inr": 250000.0,
-  "market_regime": "BULL",
+  "market_regime": "WEAK",
   "realized_pnl": -1705.6,
   "open_positions": [
     {
@@ -26,9 +26,9 @@
       "partial_exit_price": null,
       "partial_exit_date": null,
       "partial_pnl": 0.0,
-      "last_price": 1316.7,
-      "last_date": "2026-12-18",
-      "unrealized_pnl": 1140.0
+      "last_price": 1299.7,
+      "last_date": "2026-12-22",
+      "unrealized_pnl": 494.0
     },
     {
       "id": "HONASA_2026-12-17_20EMA-PULLBACK",
@@ -52,9 +52,9 @@
       "partial_exit_price": null,
       "partial_exit_date": null,
       "partial_pnl": 0.0,
-      "last_price": 572.3,
-      "last_date": "2026-12-18",
-      "unrealized_pnl": 1197.05
+      "last_price": 569.45,
+      "last_date": "2026-12-22",
+      "unrealized_pnl": 943.4
     },
     {
       "id": "SYRMA_2026-12-17_NR7-BREAKOUT",
@@ -78,9 +78,9 @@
       "partial_exit_price": null,
       "partial_exit_date": null,
       "partial_pnl": 0.0,
-      "last_price": 1708.5,
-      "last_date": "2026-12-18",
-      "unrealized_pnl": 826.5
+      "last_price": 1690.2,
+      "last_date": "2026-12-22",
+      "unrealized_pnl": 295.8
     },
     {
       "id": "APARINDS_2026-12-17_20EMA-PULLBACK",
@@ -104,9 +104,9 @@
       "partial_exit_price": null,
       "partial_exit_date": null,
       "partial_pnl": 0.0,
-      "last_price": 16113.0,
-      "last_date": "2026-12-18",
-      "unrealized_pnl": 1863.0
+      "last_price": 15200.0,
+      "last_date": "2026-12-22",
+      "unrealized_pnl": -876.0
     },
     {
       "id": "BHEL_2026-12-16_20EMA-PULLBACK",
@@ -130,9 +130,9 @@
       "partial_exit_price": null,
       "partial_exit_date": null,
       "partial_pnl": 0.0,
-      "last_price": 454.75,
-      "last_date": "2026-12-18",
-      "unrealized_pnl": 123.2
+      "last_price": 447.55,
+      "last_date": "2026-12-22",
+      "unrealized_pnl": 8.0
     }
   ],
   "closed_trades": [
@@ -168,5 +168,5 @@
       "status": "\ud83d\udd04 20EMA EXIT"
     }
   ],
-  "last_updated": "2026-12-22 04:25 IST"
+  "last_updated": "2026-12-22 15:47 IST"
 }
