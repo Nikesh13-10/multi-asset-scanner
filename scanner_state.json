@@ -168,13 +168,6 @@
       "sl": 4570.9341,
       "candle_ts": "2026-12-22"
     },
-    "SJVN.NS|SUPERTREND-FLIP": {
-      "mode": "SUPERTREND-FLIP",
-      "direction": "BUY",
-      "entry_price": 63.82,
-      "sl": 50.2033,
-      "candle_ts": "2026-12-22"
-    },
     "SUDARSCHEM.NS|20EMA-PULLBACK": {
       "mode": "20EMA-PULLBACK",
       "direction": "BUY",
