@@ -26,9 +26,9 @@
       "partial_exit_price": null,
       "partial_exit_date": null,
       "partial_pnl": 0.0,
-      "last_price": 1306.9,
-      "last_date": "2026-12-23",
-      "unrealized_pnl": 767.6
+      "last_price": 1299.7,
+      "last_date": "2026-12-22",
+      "unrealized_pnl": 494.0
     },
     {
       "id": "HONASA_2026-12-17_20EMA-PULLBACK",
@@ -52,9 +52,9 @@
       "partial_exit_price": null,
       "partial_exit_date": null,
       "partial_pnl": 0.0,
-      "last_price": 576.35,
-      "last_date": "2026-12-23",
-      "unrealized_pnl": 1557.5
+      "last_price": 569.45,
+      "last_date": "2026-12-22",
+      "unrealized_pnl": 943.4
     },
     {
       "id": "SYRMA_2026-12-17_NR7-BREAKOUT",
@@ -78,9 +78,9 @@
       "partial_exit_price": null,
       "partial_exit_date": null,
       "partial_pnl": 0.0,
-      "last_price": 1698.0,
-      "last_date": "2026-12-23",
-      "unrealized_pnl": 522.0
+      "last_price": 1690.2,
+      "last_date": "2026-12-22",
+      "unrealized_pnl": 295.8
     },
     {
       "id": "APARINDS_2026-12-17_20EMA-PULLBACK",
@@ -104,9 +104,9 @@
       "partial_exit_price": null,
       "partial_exit_date": null,
       "partial_pnl": 0.0,
-      "last_price": 15202.0,
-      "last_date": "2026-12-23",
-      "unrealized_pnl": -870.0
+      "last_price": 15200.0,
+      "last_date": "2026-12-22",
+      "unrealized_pnl": -876.0
     },
     {
       "id": "BHEL_2026-12-16_20EMA-PULLBACK",
@@ -130,9 +130,9 @@
       "partial_exit_price": null,
       "partial_exit_date": null,
       "partial_pnl": 0.0,
-      "last_price": 452.5,
-      "last_date": "2026-12-23",
-      "unrealized_pnl": 87.2
+      "last_price": 447.55,
+      "last_date": "2026-12-22",
+      "unrealized_pnl": 8.0
     }
   ],
   "closed_trades": [
@@ -168,5 +168,5 @@
       "status": "\ud83d\udd04 20EMA EXIT"
     }
   ],
-  "last_updated": "2026-12-23 16:50 IST"
+  "last_updated": "2026-12-24 02:42 IST"
 }

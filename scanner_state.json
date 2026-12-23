@@ -174,41 +174,6 @@
       "entry_price": 1659.3,
       "sl": 1482.6881,
       "candle_ts": "2026-12-23"
-    },
-    "OLECTRA.NS|SUPERTREND-FLIP": {
-      "mode": "SUPERTREND-FLIP",
-      "direction": "BUY",
-      "entry_price": 1029.4,
-      "sl": 860.5795,
-      "candle_ts": "2026-12-23"
-    },
-    "JBMA.NS|SUPERTREND-FLIP": {
-      "mode": "SUPERTREND-FLIP",
-      "direction": "BUY",
-      "entry_price": 492.45,
-      "sl": 394.6873,
-      "candle_ts": "2026-12-23"
-    },
-    "LUMAXTECH.NS|EARLY-BOSS": {
-      "mode": "EARLY-BOSS",
-      "direction": "BUY",
-      "entry_price": 2580.5,
-      "sl": 2420.0,
-      "candle_ts": "2026-12-23"
-    },
-    "ATULAUTO.NS|SUPERTREND-FLIP": {
-      "mode": "SUPERTREND-FLIP",
-      "direction": "BUY",
-      "entry_price": 408.0,
-      "sl": 333.6284,
-      "candle_ts": "2026-12-23"
-    },
-    "PHOENIXLTD.NS|20EMA-PULLBACK": {
-      "mode": "20EMA-PULLBACK",
-      "direction": "BUY",
-      "entry_price": 2300.0,
-      "sl": 2141.8631,
-      "candle_ts": "2026-12-23"
     }
   },
   "LT.NS|EARLY-BOSS|BUY": "2026-12-15",
