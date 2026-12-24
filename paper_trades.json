@@ -2,7 +2,7 @@
   "virtual_capital_inr": 300000.0,
   "max_deployed_basket_inr": 250000.0,
   "market_regime": "WEAK",
-  "realized_pnl": -1705.6,
+  "realized_pnl": -3301.6,
   "open_positions": [
     {
       "id": "MOTILALOFS_2026-12-17_20EMA-PULLBACK",
@@ -26,9 +26,9 @@
       "partial_exit_price": null,
       "partial_exit_date": null,
       "partial_pnl": 0.0,
-      "last_price": 1299.7,
-      "last_date": "2026-12-22",
-      "unrealized_pnl": 494.0
+      "last_price": 1289.4,
+      "last_date": "2026-12-24",
+      "unrealized_pnl": 102.6
     },
     {
       "id": "HONASA_2026-12-17_20EMA-PULLBACK",
@@ -52,9 +52,9 @@
       "partial_exit_price": null,
       "partial_exit_date": null,
       "partial_pnl": 0.0,
-      "last_price": 569.45,
-      "last_date": "2026-12-22",
-      "unrealized_pnl": 943.4
+      "last_price": 575.35,
+      "last_date": "2026-12-24",
+      "unrealized_pnl": 1468.5
     },
     {
       "id": "SYRMA_2026-12-17_NR7-BREAKOUT",
@@ -78,35 +78,9 @@
       "partial_exit_price": null,
       "partial_exit_date": null,
       "partial_pnl": 0.0,
-      "last_price": 1690.2,
-      "last_date": "2026-12-22",
-      "unrealized_pnl": 295.8
-    },
-    {
-      "id": "APARINDS_2026-12-17_20EMA-PULLBACK",
-      "symbol": "APARINDS.NS",
-      "display_sym": "APARINDS",
-      "market": "NSE",
-      "mode": "20EMA-PULLBACK",
-      "direction": "BUY",
-      "market_regime": "BULL",
-      "entry_date": "2026-12-17",
-      "entry_price": 15492.0,
-      "init_qty": 3,
-      "rem_qty": 3,
-      "invested_inr": 46476.0,
-      "init_sl": 14234.4801,
-      "sl": 14234.4801,
-      "partial_target": 17378.2798,
-      "target": 18635.7997,
-      "partial_booked": false,
-      "partial_qty": 0,
-      "partial_exit_price": null,
-      "partial_exit_date": null,
-      "partial_pnl": 0.0,
-      "last_price": 15200.0,
-      "last_date": "2026-12-22",
-      "unrealized_pnl": -876.0
+      "last_price": 1683.0,
+      "last_date": "2026-12-24",
+      "unrealized_pnl": 87.0
     },
     {
       "id": "BHEL_2026-12-16_20EMA-PULLBACK",
@@ -130,9 +104,9 @@
       "partial_exit_price": null,
       "partial_exit_date": null,
       "partial_pnl": 0.0,
-      "last_price": 447.55,
-      "last_date": "2026-12-22",
-      "unrealized_pnl": 8.0
+      "last_price": 451.6,
+      "last_date": "2026-12-24",
+      "unrealized_pnl": 72.8
     }
   ],
   "closed_trades": [
@@ -166,7 +140,38 @@
       "total_pnl": -1705.6,
       "return_pct": -3.48,
       "status": "\ud83d\udd04 20EMA EXIT"
+    },
+    {
+      "id": "APARINDS_2026-12-17_20EMA-PULLBACK",
+      "symbol": "APARINDS.NS",
+      "display_sym": "APARINDS",
+      "market": "NSE",
+      "mode": "20EMA-PULLBACK",
+      "direction": "BUY",
+      "market_regime": "BULL",
+      "entry_date": "2026-12-17",
+      "entry_price": 15492.0,
+      "init_qty": 3,
+      "rem_qty": 0,
+      "invested_inr": 46476.0,
+      "init_sl": 14234.4801,
+      "sl": 14234.4801,
+      "partial_target": 17378.2798,
+      "target": 18635.7997,
+      "partial_booked": false,
+      "partial_qty": 0,
+      "partial_exit_price": null,
+      "partial_exit_date": null,
+      "partial_pnl": 0.0,
+      "last_price": 15200.0,
+      "last_date": "2026-12-22",
+      "unrealized_pnl": -876.0,
+      "exit_date": "2026-12-24",
+      "exit_price": 14960.0,
+      "total_pnl": -1596.0,
+      "return_pct": -3.43,
+      "status": "\ud83d\udd04 20EMA EXIT"
     }
   ],
-  "last_updated": "2026-12-24 02:42 IST"
+  "last_updated": "2026-12-24 15:47 IST"
 }
