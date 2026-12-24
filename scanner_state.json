@@ -126,39 +126,11 @@
       "sl": 1482.6881,
       "candle_ts": "2026-12-23"
     },
-    "GRASIM.NS|20EMA-PULLBACK": {
-      "mode": "20EMA-PULLBACK",
-      "direction": "BUY",
-      "entry_price": 3123.3999,
-      "sl": 2983.8778,
-      "candle_ts": "2026-12-24"
-    },
     "INDUSINDBK.NS|NR7-BREAKOUT": {
       "mode": "NR7-BREAKOUT",
       "direction": "BUY",
       "entry_price": 1015.2,
       "sl": 962.7138,
-      "candle_ts": "2026-12-24"
-    },
-    "VIJAYA.NS|20EMA-PULLBACK": {
-      "mode": "20EMA-PULLBACK",
-      "direction": "BUY",
-      "entry_price": 1608.1,
-      "sl": 1502.3917,
-      "candle_ts": "2026-12-24"
-    },
-    "LICHSGFIN.NS|20EMA-PULLBACK": {
-      "mode": "20EMA-PULLBACK",
-      "direction": "BUY",
-      "entry_price": 572.0,
-      "sl": 534.138,
-      "candle_ts": "2026-12-24"
-    },
-    "JUBLINGREA.NS|SUPERTREND-FLIP": {
-      "mode": "SUPERTREND-FLIP",
-      "direction": "BUY",
-      "entry_price": 662.4,
-      "sl": 572.259,
       "candle_ts": "2026-12-24"
     }
   },
