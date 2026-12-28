@@ -35,20 +35,6 @@
       "sl": 518.4524,
       "candle_ts": "2026-12-17"
     },
-    "SYRMA.NS|NR7-BREAKOUT": {
-      "mode": "NR7-BREAKOUT",
-      "direction": "BUY",
-      "entry_price": 1680.0,
-      "sl": 1563.9687,
-      "candle_ts": "2026-12-17"
-    },
-    "SYRMA.NS|20EMA-PULLBACK": {
-      "mode": "20EMA-PULLBACK",
-      "direction": "BUY",
-      "entry_price": 1680.0,
-      "sl": 1551.0763,
-      "candle_ts": "2026-12-17"
-    },
     "BHEL.NS|20EMA-PULLBACK": {
       "mode": "20EMA-PULLBACK",
       "direction": "BUY",
@@ -132,6 +118,55 @@
       "entry_price": 1015.2,
       "sl": 962.7138,
       "candle_ts": "2026-12-24"
+    },
+    "GLAXO.NS|20EMA-PULLBACK": {
+      "mode": "20EMA-PULLBACK",
+      "direction": "BUY",
+      "entry_price": 2811.6001,
+      "sl": 2662.8129,
+      "candle_ts": "2026-12-28"
+    },
+    "KIMS.NS|20EMA-PULLBACK": {
+      "mode": "20EMA-PULLBACK",
+      "direction": "BUY",
+      "entry_price": 762.4,
+      "sl": 719.3472,
+      "candle_ts": "2026-12-28"
+    },
+    "SBICARD.NS|EARLY-BOSS": {
+      "mode": "EARLY-BOSS",
+      "direction": "SELL",
+      "entry_price": 529.65,
+      "sl": 549.0254,
+      "candle_ts": "2026-12-28"
+    },
+    "SONACOMS.NS|NR7-BREAKOUT": {
+      "mode": "NR7-BREAKOUT",
+      "direction": "BUY",
+      "entry_price": 1005.0,
+      "sl": 958.9466,
+      "candle_ts": "2026-12-28"
+    },
+    "SONACOMS.NS|20EMA-PULLBACK": {
+      "mode": "20EMA-PULLBACK",
+      "direction": "BUY",
+      "entry_price": 1005.0,
+      "sl": 953.8296,
+      "candle_ts": "2026-12-28"
+    },
+    "UNOMINDA.NS|20EMA-PULLBACK": {
+      "mode": "20EMA-PULLBACK",
+      "direction": "BUY",
+      "entry_price": 1390.0,
+      "sl": 1307.9614,
+      "candle_ts": "2026-12-28"
+    },
+    "PHOENIXLTD.NS|20EMA-PULLBACK": {
+      "mode": "20EMA-PULLBACK",
+      "direction": "BUY",
+      "entry_price": 2385.0,
+      "sl": 2228.2289,
+      "candle_ts": "2026-12-28"
     }
   },
   "LT.NS|EARLY-BOSS|BUY": "2026-12-15",
@@ -187,10 +222,16 @@
   "JBMA.NS|SUPERTREND-FLIP|BUY": "2026-12-23",
   "LUMAXTECH.NS|EARLY-BOSS|BUY": "2026-12-23",
   "ATULAUTO.NS|SUPERTREND-FLIP|BUY": "2026-12-23",
-  "PHOENIXLTD.NS|20EMA-PULLBACK|BUY": "2026-12-23",
+  "PHOENIXLTD.NS|20EMA-PULLBACK|BUY": "2026-12-28",
   "GRASIM.NS|20EMA-PULLBACK|BUY": "2026-12-24",
   "INDUSINDBK.NS|NR7-BREAKOUT|BUY": "2026-12-24",
   "VIJAYA.NS|20EMA-PULLBACK|BUY": "2026-12-24",
   "LICHSGFIN.NS|20EMA-PULLBACK|BUY": "2026-12-24",
-  "JUBLINGREA.NS|SUPERTREND-FLIP|BUY": "2026-12-24"
+  "JUBLINGREA.NS|SUPERTREND-FLIP|BUY": "2026-12-24",
+  "GLAXO.NS|20EMA-PULLBACK|BUY": "2026-12-28",
+  "KIMS.NS|20EMA-PULLBACK|BUY": "2026-12-28",
+  "SBICARD.NS|EARLY-BOSS|SELL": "2026-12-28",
+  "SONACOMS.NS|NR7-BREAKOUT|BUY": "2026-12-28",
+  "SONACOMS.NS|20EMA-PULLBACK|BUY": "2026-12-28",
+  "UNOMINDA.NS|20EMA-PULLBACK|BUY": "2026-12-28"
 }

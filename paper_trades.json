@@ -2,7 +2,7 @@
   "virtual_capital_inr": 300000.0,
   "max_deployed_basket_inr": 250000.0,
   "market_regime": "WEAK",
-  "realized_pnl": -3301.6,
+  "realized_pnl": -6666.51,
   "open_positions": [
     {
       "id": "MOTILALOFS_2026-12-17_20EMA-PULLBACK",
@@ -26,9 +26,9 @@
       "partial_exit_price": null,
       "partial_exit_date": null,
       "partial_pnl": 0.0,
-      "last_price": 1289.4,
-      "last_date": "2026-12-24",
-      "unrealized_pnl": 102.6
+      "last_price": 1295.5,
+      "last_date": "2026-12-28",
+      "unrealized_pnl": 334.4
     },
     {
       "id": "HONASA_2026-12-17_20EMA-PULLBACK",
@@ -52,35 +52,9 @@
       "partial_exit_price": null,
       "partial_exit_date": null,
       "partial_pnl": 0.0,
-      "last_price": 575.35,
-      "last_date": "2026-12-24",
-      "unrealized_pnl": 1468.5
-    },
-    {
-      "id": "SYRMA_2026-12-17_NR7-BREAKOUT",
-      "symbol": "SYRMA.NS",
-      "display_sym": "SYRMA",
-      "market": "NSE",
-      "mode": "NR7-BREAKOUT",
-      "direction": "BUY",
-      "market_regime": "BULL",
-      "entry_date": "2026-12-17",
-      "entry_price": 1680.0,
-      "init_qty": 29,
-      "rem_qty": 29,
-      "invested_inr": 48720.0,
-      "init_sl": 1563.9687,
-      "sl": 1563.9687,
-      "partial_target": 1854.047,
-      "target": 1970.0783,
-      "partial_booked": false,
-      "partial_qty": 0,
-      "partial_exit_price": null,
-      "partial_exit_date": null,
-      "partial_pnl": 0.0,
-      "last_price": 1683.0,
-      "last_date": "2026-12-24",
-      "unrealized_pnl": 87.0
+      "last_price": 574.3,
+      "last_date": "2026-12-28",
+      "unrealized_pnl": 1375.05
     },
     {
       "id": "BHEL_2026-12-16_20EMA-PULLBACK",
@@ -104,9 +78,35 @@
       "partial_exit_price": null,
       "partial_exit_date": null,
       "partial_pnl": 0.0,
-      "last_price": 451.6,
-      "last_date": "2026-12-24",
-      "unrealized_pnl": 72.8
+      "last_price": 453.4,
+      "last_date": "2026-12-28",
+      "unrealized_pnl": 101.6
+    },
+    {
+      "id": "SONACOMS_2026-12-28_NR7-BREAKOUT",
+      "symbol": "SONACOMS.NS",
+      "display_sym": "SONACOMS",
+      "market": "NSE",
+      "mode": "NR7-BREAKOUT",
+      "direction": "BUY",
+      "market_regime": "WEAK",
+      "entry_date": "2026-12-28",
+      "entry_price": 1005.0,
+      "init_qty": 19,
+      "rem_qty": 19,
+      "invested_inr": 19095.0,
+      "init_sl": 958.9466,
+      "sl": 958.9466,
+      "partial_target": 1074.0801,
+      "target": 1120.1335,
+      "partial_booked": false,
+      "partial_qty": 0,
+      "partial_exit_price": null,
+      "partial_exit_date": null,
+      "partial_pnl": 0.0,
+      "last_price": 1005.0,
+      "last_date": "2026-12-28",
+      "unrealized_pnl": 0.0
     }
   ],
   "closed_trades": [
@@ -171,7 +171,38 @@
       "total_pnl": -1596.0,
       "return_pct": -3.43,
       "status": "\ud83d\udd04 20EMA EXIT"
+    },
+    {
+      "id": "SYRMA_2026-12-17_NR7-BREAKOUT",
+      "symbol": "SYRMA.NS",
+      "display_sym": "SYRMA",
+      "market": "NSE",
+      "mode": "NR7-BREAKOUT",
+      "direction": "BUY",
+      "market_regime": "BULL",
+      "entry_date": "2026-12-17",
+      "entry_price": 1680.0,
+      "init_qty": 29,
+      "rem_qty": 0,
+      "invested_inr": 48720.0,
+      "init_sl": 1563.9687,
+      "sl": 1563.9687,
+      "partial_target": 1854.047,
+      "target": 1970.0783,
+      "partial_booked": false,
+      "partial_qty": 0,
+      "partial_exit_price": null,
+      "partial_exit_date": null,
+      "partial_pnl": 0.0,
+      "last_price": 1683.0,
+      "last_date": "2026-12-24",
+      "unrealized_pnl": 87.0,
+      "exit_date": "2026-12-28",
+      "exit_price": 1563.9687,
+      "total_pnl": -3364.91,
+      "return_pct": -6.91,
+      "status": "\u274c SL HIT"
     }
   ],
-  "last_updated": "2026-12-28 02:01 IST"
+  "last_updated": "2026-12-28 15:47 IST"
 }
