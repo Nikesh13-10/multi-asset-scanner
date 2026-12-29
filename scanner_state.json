@@ -140,33 +140,12 @@
       "sl": 2228.2289,
       "candle_ts": "2026-12-28"
     },
-    "NUVAMA.NS|20EMA-PULLBACK": {
-      "mode": "20EMA-PULLBACK",
-      "direction": "BUY",
-      "entry_price": 1788.6,
-      "sl": 1680.0916,
-      "candle_ts": "2026-12-29"
-    },
-    "KFINTECH.NS|20EMA-PULLBACK": {
-      "mode": "20EMA-PULLBACK",
-      "direction": "BUY",
-      "entry_price": 991.0,
-      "sl": 932.9814,
-      "candle_ts": "2026-12-29"
-    },
-    "ZENSARTECH.NS|20EMA-PULLBACK": {
-      "mode": "20EMA-PULLBACK",
-      "direction": "BUY",
-      "entry_price": 559.5,
-      "sl": 521.116,
-      "candle_ts": "2026-12-29"
-    },
     "UNOMINDA.NS|20EMA-PULLBACK": {
       "mode": "20EMA-PULLBACK",
       "direction": "BUY",
-      "entry_price": 1410.0,
-      "sl": 1328.0499,
-      "candle_ts": "2026-12-29"
+      "entry_price": 1390.0,
+      "sl": 1307.9614,
+      "candle_ts": "2026-12-28"
     }
   },
   "LT.NS|EARLY-BOSS|BUY": "2026-12-15",
@@ -233,7 +212,7 @@
   "SBICARD.NS|EARLY-BOSS|SELL": "2026-12-28",
   "SONACOMS.NS|NR7-BREAKOUT|BUY": "2026-12-28",
   "SONACOMS.NS|20EMA-PULLBACK|BUY": "2026-12-28",
-  "UNOMINDA.NS|20EMA-PULLBACK|BUY": "2026-12-29",
+  "UNOMINDA.NS|20EMA-PULLBACK|BUY": "2026-12-28",
   "NUVAMA.NS|20EMA-PULLBACK|BUY": "2026-12-29",
   "KFINTECH.NS|20EMA-PULLBACK|BUY": "2026-12-29",
   "ZENSARTECH.NS|20EMA-PULLBACK|BUY": "2026-12-29"
