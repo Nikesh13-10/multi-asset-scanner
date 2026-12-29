@@ -26,9 +26,9 @@
       "partial_exit_price": null,
       "partial_exit_date": null,
       "partial_pnl": 0.0,
-      "last_price": 1295.5,
-      "last_date": "2026-12-28",
-      "unrealized_pnl": 334.4
+      "last_price": 1289.4,
+      "last_date": "2026-12-24",
+      "unrealized_pnl": 102.6
     },
     {
       "id": "HONASA_2026-12-17_20EMA-PULLBACK",
@@ -52,9 +52,9 @@
       "partial_exit_price": null,
       "partial_exit_date": null,
       "partial_pnl": 0.0,
-      "last_price": 574.3,
-      "last_date": "2026-12-28",
-      "unrealized_pnl": 1375.05
+      "last_price": 575.35,
+      "last_date": "2026-12-24",
+      "unrealized_pnl": 1468.5
     },
     {
       "id": "BHEL_2026-12-16_20EMA-PULLBACK",
@@ -78,9 +78,9 @@
       "partial_exit_price": null,
       "partial_exit_date": null,
       "partial_pnl": 0.0,
-      "last_price": 453.4,
-      "last_date": "2026-12-28",
-      "unrealized_pnl": 101.6
+      "last_price": 451.6,
+      "last_date": "2026-12-24",
+      "unrealized_pnl": 72.8
     },
     {
       "id": "SONACOMS_2026-12-28_NR7-BREAKOUT",
@@ -204,5 +204,5 @@
       "status": "\u274c SL HIT"
     }
   ],
-  "last_updated": "2026-12-28 18:27 IST"
+  "last_updated": "2026-12-29 06:05 IST"
 }
