@@ -2,7 +2,7 @@
   "virtual_capital_inr": 300000.0,
   "max_deployed_basket_inr": 250000.0,
   "market_regime": "WEAK",
-  "realized_pnl": -6666.51,
+  "realized_pnl": -7003.31,
   "open_positions": [
     {
       "id": "MOTILALOFS_2026-12-17_20EMA-PULLBACK",
@@ -26,9 +26,9 @@
       "partial_exit_price": null,
       "partial_exit_date": null,
       "partial_pnl": 0.0,
-      "last_price": 1295.5,
-      "last_date": "2026-12-28",
-      "unrealized_pnl": 334.4
+      "last_price": 1325.0,
+      "last_date": "2026-12-30",
+      "unrealized_pnl": 1455.4
     },
     {
       "id": "HONASA_2026-12-17_20EMA-PULLBACK",
@@ -52,35 +52,9 @@
       "partial_exit_price": null,
       "partial_exit_date": null,
       "partial_pnl": 0.0,
-      "last_price": 574.3,
-      "last_date": "2026-12-28",
-      "unrealized_pnl": 1375.05
-    },
-    {
-      "id": "BHEL_2026-12-16_20EMA-PULLBACK",
-      "symbol": "BHEL.NS",
-      "display_sym": "BHEL",
-      "market": "NSE",
-      "mode": "20EMA-PULLBACK",
-      "direction": "BUY",
-      "market_regime": "BULL",
-      "entry_date": "2026-12-16",
-      "entry_price": 447.05,
-      "init_qty": 16,
-      "rem_qty": 16,
-      "invested_inr": 7152.8,
-      "init_sl": 420.8179,
-      "sl": 420.8179,
-      "partial_target": 486.3981,
-      "target": 512.6302,
-      "partial_booked": false,
-      "partial_qty": 0,
-      "partial_exit_price": null,
-      "partial_exit_date": null,
-      "partial_pnl": 0.0,
-      "last_price": 453.4,
-      "last_date": "2026-12-28",
-      "unrealized_pnl": 101.6
+      "last_price": 572.95,
+      "last_date": "2026-12-30",
+      "unrealized_pnl": 1254.9
     },
     {
       "id": "SONACOMS_2026-12-28_NR7-BREAKOUT",
@@ -104,9 +78,35 @@
       "partial_exit_price": null,
       "partial_exit_date": null,
       "partial_pnl": 0.0,
-      "last_price": 1010.0,
-      "last_date": "2026-12-29",
-      "unrealized_pnl": 95.0
+      "last_price": 1034.0,
+      "last_date": "2026-12-30",
+      "unrealized_pnl": 551.0
+    },
+    {
+      "id": "COFORGE_2026-12-30_NR7-BREAKOUT",
+      "symbol": "COFORGE.NS",
+      "display_sym": "COFORGE",
+      "market": "NSE",
+      "mode": "NR7-BREAKOUT",
+      "direction": "BUY",
+      "market_regime": "WEAK",
+      "entry_date": "2026-12-30",
+      "entry_price": 2291.0,
+      "init_qty": 3,
+      "rem_qty": 3,
+      "invested_inr": 6873.0,
+      "init_sl": 2162.9827,
+      "sl": 2162.9827,
+      "partial_target": 2483.026,
+      "target": 2611.0432,
+      "partial_booked": false,
+      "partial_qty": 0,
+      "partial_exit_price": null,
+      "partial_exit_date": null,
+      "partial_pnl": 0.0,
+      "last_price": 2291.0,
+      "last_date": "2026-12-30",
+      "unrealized_pnl": 0.0
     }
   ],
   "closed_trades": [
@@ -202,7 +202,38 @@
       "total_pnl": -3364.91,
       "return_pct": -6.91,
       "status": "\u274c SL HIT"
+    },
+    {
+      "id": "BHEL_2026-12-16_20EMA-PULLBACK",
+      "symbol": "BHEL.NS",
+      "display_sym": "BHEL",
+      "market": "NSE",
+      "mode": "20EMA-PULLBACK",
+      "direction": "BUY",
+      "market_regime": "BULL",
+      "entry_date": "2026-12-16",
+      "entry_price": 447.05,
+      "init_qty": 16,
+      "rem_qty": 0,
+      "invested_inr": 7152.8,
+      "init_sl": 420.8179,
+      "sl": 420.8179,
+      "partial_target": 486.3981,
+      "target": 512.6302,
+      "partial_booked": false,
+      "partial_qty": 0,
+      "partial_exit_price": null,
+      "partial_exit_date": null,
+      "partial_pnl": 0.0,
+      "last_price": 453.4,
+      "last_date": "2026-12-28",
+      "unrealized_pnl": 101.6,
+      "exit_date": "2026-12-30",
+      "exit_price": 426.0,
+      "total_pnl": -336.8,
+      "return_pct": -4.71,
+      "status": "\ud83d\udd04 20EMA EXIT"
     }
   ],
-  "last_updated": "2026-12-30 03:38 IST"
+  "last_updated": "2026-12-30 15:47 IST"
 }
