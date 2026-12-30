@@ -115,9 +115,9 @@
     "UNOMINDA.NS|20EMA-PULLBACK": {
       "mode": "20EMA-PULLBACK",
       "direction": "BUY",
-      "entry_price": 1390.0,
-      "sl": 1307.9614,
-      "candle_ts": "2026-12-28"
+      "entry_price": 1410.0,
+      "sl": 1328.0499,
+      "candle_ts": "2026-12-29"
     },
     "BAJFINANCE.NS|NR7-BREAKOUT": {
       "mode": "NR7-BREAKOUT",
@@ -133,32 +133,11 @@
       "sl": 1060.1107,
       "candle_ts": "2026-12-30"
     },
-    "GRASIM.NS|NR7-BREAKOUT": {
-      "mode": "NR7-BREAKOUT",
-      "direction": "BUY",
-      "entry_price": 3176.0,
-      "sl": 3050.0917,
-      "candle_ts": "2026-12-30"
-    },
-    "GRASIM.NS|20EMA-PULLBACK": {
-      "mode": "20EMA-PULLBACK",
-      "direction": "BUY",
-      "entry_price": 3176.0,
-      "sl": 3036.1019,
-      "candle_ts": "2026-12-30"
-    },
     "INDUSINDBK.NS|20EMA-PULLBACK": {
       "mode": "20EMA-PULLBACK",
       "direction": "BUY",
       "entry_price": 1020.0,
       "sl": 962.7141,
-      "candle_ts": "2026-12-30"
-    },
-    "TVSMOTOR.NS|20EMA-PULLBACK": {
-      "mode": "20EMA-PULLBACK",
-      "direction": "BUY",
-      "entry_price": 4349.0,
-      "sl": 4133.5996,
       "candle_ts": "2026-12-30"
     },
     "COFORGE.NS|NR7-BREAKOUT": {
@@ -182,20 +161,6 @@
       "sl": 4960.396,
       "candle_ts": "2026-12-30"
     },
-    "KIMS.NS|NR7-BREAKOUT": {
-      "mode": "NR7-BREAKOUT",
-      "direction": "BUY",
-      "entry_price": 770.05,
-      "sl": 730.4668,
-      "candle_ts": "2026-12-30"
-    },
-    "KIMS.NS|20EMA-PULLBACK": {
-      "mode": "20EMA-PULLBACK",
-      "direction": "BUY",
-      "entry_price": 770.05,
-      "sl": 726.0687,
-      "candle_ts": "2026-12-30"
-    },
     "KFINTECH.NS|NR7-BREAKOUT": {
       "mode": "NR7-BREAKOUT",
       "direction": "BUY",
@@ -206,16 +171,9 @@
     "KFINTECH.NS|20EMA-PULLBACK": {
       "mode": "20EMA-PULLBACK",
       "direction": "BUY",
-      "entry_price": 1000.2,
-      "sl": 941.3471,
-      "candle_ts": "2026-12-30"
-    },
-    "PAYTM.NS|20EMA-PULLBACK": {
-      "mode": "20EMA-PULLBACK",
-      "direction": "BUY",
-      "entry_price": 1700.0,
-      "sl": 1589.8495,
-      "candle_ts": "2026-12-30"
+      "entry_price": 991.0,
+      "sl": 932.9814,
+      "candle_ts": "2026-12-29"
     },
     "NYKAA.NS|20EMA-PULLBACK": {
       "mode": "20EMA-PULLBACK",
@@ -231,46 +189,11 @@
       "sl": 19298.5566,
       "candle_ts": "2026-12-30"
     },
-    "PTCIL.NS|NR7-BREAKOUT": {
-      "mode": "NR7-BREAKOUT",
-      "direction": "BUY",
-      "entry_price": 25705.0,
-      "sl": 23870.8373,
-      "candle_ts": "2026-12-30"
-    },
-    "PTCIL.NS|20EMA-PULLBACK": {
-      "mode": "20EMA-PULLBACK",
-      "direction": "BUY",
-      "entry_price": 25705.0,
-      "sl": 23667.0414,
-      "candle_ts": "2026-12-30"
-    },
-    "DYNAMATECH.NS|20EMA-PULLBACK": {
-      "mode": "20EMA-PULLBACK",
-      "direction": "BUY",
-      "entry_price": 14900.0,
-      "sl": 13937.0882,
-      "candle_ts": "2026-12-30"
-    },
-    "SYRMA.NS|20EMA-PULLBACK": {
-      "mode": "20EMA-PULLBACK",
-      "direction": "BUY",
-      "entry_price": 1709.0,
-      "sl": 1570.4204,
-      "candle_ts": "2026-12-30"
-    },
     "JYOTICNC.NS|NR7-BREAKOUT": {
       "mode": "NR7-BREAKOUT",
       "direction": "BUY",
       "entry_price": 1204.5,
       "sl": 1128.6323,
-      "candle_ts": "2026-12-30"
-    },
-    "AIAENG.NS|EARLY-BOSS": {
-      "mode": "EARLY-BOSS",
-      "direction": "SELL",
-      "entry_price": 3034.6001,
-      "sl": 3163.5,
       "candle_ts": "2026-12-30"
     },
     "GABRIEL.NS|20EMA-PULLBACK": {
@@ -292,13 +215,6 @@
       "direction": "BUY",
       "entry_price": 11665.0,
       "sl": 11033.5425,
-      "candle_ts": "2026-12-30"
-    },
-    "FLUOROCHEM.NS|20EMA-PULLBACK": {
-      "mode": "20EMA-PULLBACK",
-      "direction": "BUY",
-      "entry_price": 5605.5,
-      "sl": 5209.642,
       "candle_ts": "2026-12-30"
     }
   },
@@ -366,9 +282,9 @@
   "SBICARD.NS|EARLY-BOSS|SELL": "2026-12-28",
   "SONACOMS.NS|NR7-BREAKOUT|BUY": "2026-12-28",
   "SONACOMS.NS|20EMA-PULLBACK|BUY": "2026-12-28",
-  "UNOMINDA.NS|20EMA-PULLBACK|BUY": "2026-12-28",
+  "UNOMINDA.NS|20EMA-PULLBACK|BUY": "2026-12-29",
   "NUVAMA.NS|20EMA-PULLBACK|BUY": "2026-12-29",
-  "KFINTECH.NS|20EMA-PULLBACK|BUY": "2026-12-30",
+  "KFINTECH.NS|20EMA-PULLBACK|BUY": "2026-12-29",
   "ZENSARTECH.NS|20EMA-PULLBACK|BUY": "2026-12-29",
   "BAJFINANCE.NS|NR7-BREAKOUT|BUY": "2026-12-30",
   "GRASIM.NS|NR7-BREAKOUT|BUY": "2026-12-30",
