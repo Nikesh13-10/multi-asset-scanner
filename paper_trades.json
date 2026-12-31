@@ -26,9 +26,9 @@
       "partial_exit_price": null,
       "partial_exit_date": null,
       "partial_pnl": 0.0,
-      "last_price": 1352.0,
-      "last_date": "2026-12-31",
-      "unrealized_pnl": 2481.4
+      "last_price": 1325.0,
+      "last_date": "2026-12-30",
+      "unrealized_pnl": 1455.4
     },
     {
       "id": "HONASA_2026-12-17_20EMA-PULLBACK",
@@ -52,9 +52,9 @@
       "partial_exit_price": null,
       "partial_exit_date": null,
       "partial_pnl": 0.0,
-      "last_price": 582.0,
-      "last_date": "2026-12-31",
-      "unrealized_pnl": 2060.35
+      "last_price": 572.95,
+      "last_date": "2026-12-30",
+      "unrealized_pnl": 1254.9
     },
     {
       "id": "SONACOMS_2026-12-28_NR7-BREAKOUT",
@@ -79,7 +79,7 @@
       "partial_exit_date": null,
       "partial_pnl": 0.0,
       "last_price": 1034.0,
-      "last_date": "2026-12-31",
+      "last_date": "2026-12-30",
       "unrealized_pnl": 551.0
     },
     {
@@ -235,5 +235,5 @@
       "status": "\ud83d\udd04 20EMA EXIT"
     }
   ],
-  "last_updated": "2026-12-31 17:35 IST"
+  "last_updated": "2027-01-01 03:19 IST"
 }
