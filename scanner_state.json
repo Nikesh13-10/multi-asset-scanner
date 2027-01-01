@@ -206,9 +206,9 @@
     "KIMS.NS|20EMA-PULLBACK": {
       "mode": "20EMA-PULLBACK",
       "direction": "BUY",
-      "entry_price": 770.05,
-      "sl": 726.0687,
-      "candle_ts": "2026-12-30"
+      "entry_price": 792.1,
+      "sl": 746.0531,
+      "candle_ts": "2026-12-31"
     },
     "BLACKBUCK.NS|SUPERTREND-FLIP": {
       "mode": "SUPERTREND-FLIP",
@@ -231,26 +231,12 @@
       "sl": 1182.9872,
       "candle_ts": "2026-12-31"
     },
-    "MCX.NS|20EMA-PULLBACK": {
+    "SYRMA.NS|20EMA-PULLBACK": {
       "mode": "20EMA-PULLBACK",
       "direction": "BUY",
-      "entry_price": 4023.0,
-      "sl": 3764.1107,
-      "candle_ts": "2027-01-01"
-    },
-    "AFFLE.NS|SUPERTREND-FLIP": {
-      "mode": "SUPERTREND-FLIP",
-      "direction": "BUY",
-      "entry_price": 1681.1,
-      "sl": 1397.3085,
-      "candle_ts": "2027-01-01"
-    },
-    "BEML.NS|EARLY-BOSS": {
-      "mode": "EARLY-BOSS",
-      "direction": "BUY",
-      "entry_price": 2528.5,
-      "sl": 2365.0,
-      "candle_ts": "2027-01-01"
+      "entry_price": 1651.5,
+      "sl": 1509.0046,
+      "candle_ts": "2026-12-31"
     }
   },
   "LT.NS|EARLY-BOSS|BUY": "2026-12-15",
@@ -264,7 +250,7 @@
   "MOTILALOFS.NS|20EMA-PULLBACK|BUY": "2026-12-17",
   "HONASA.NS|20EMA-PULLBACK|BUY": "2026-12-17",
   "SYRMA.NS|NR7-BREAKOUT|BUY": "2026-12-17",
-  "SYRMA.NS|20EMA-PULLBACK|BUY": "2026-12-30",
+  "SYRMA.NS|20EMA-PULLBACK|BUY": "2026-12-31",
   "ORIENTELEC.NS|20EMA-PULLBACK|BUY": "2026-12-17",
   "ORIENTELEC.NS|SUPERTREND-FLIP|BUY": "2026-12-17",
   "APARINDS.NS|20EMA-PULLBACK|BUY": "2026-12-18",
@@ -313,7 +299,7 @@
   "LICHSGFIN.NS|20EMA-PULLBACK|BUY": "2026-12-24",
   "JUBLINGREA.NS|SUPERTREND-FLIP|BUY": "2026-12-24",
   "GLAXO.NS|20EMA-PULLBACK|BUY": "2026-12-28",
-  "KIMS.NS|20EMA-PULLBACK|BUY": "2026-12-30",
+  "KIMS.NS|20EMA-PULLBACK|BUY": "2026-12-31",
   "SBICARD.NS|EARLY-BOSS|SELL": "2026-12-28",
   "SONACOMS.NS|NR7-BREAKOUT|BUY": "2026-12-28",
   "SONACOMS.NS|20EMA-PULLBACK|BUY": "2026-12-28",
