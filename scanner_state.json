@@ -217,13 +217,6 @@
       "sl": 495.3123,
       "candle_ts": "2026-12-31"
     },
-    "SYRMA.NS|20EMA-PULLBACK": {
-      "mode": "20EMA-PULLBACK",
-      "direction": "BUY",
-      "entry_price": 1709.0,
-      "sl": 1570.4204,
-      "candle_ts": "2026-12-30"
-    },
     "TORNTPOWER.NS|SUPERTREND-FLIP": {
       "mode": "SUPERTREND-FLIP",
       "direction": "BUY",
@@ -237,6 +230,27 @@
       "entry_price": 1280.0,
       "sl": 1182.9872,
       "candle_ts": "2026-12-31"
+    },
+    "MCX.NS|20EMA-PULLBACK": {
+      "mode": "20EMA-PULLBACK",
+      "direction": "BUY",
+      "entry_price": 4023.0,
+      "sl": 3764.1107,
+      "candle_ts": "2027-01-01"
+    },
+    "AFFLE.NS|SUPERTREND-FLIP": {
+      "mode": "SUPERTREND-FLIP",
+      "direction": "BUY",
+      "entry_price": 1681.1,
+      "sl": 1397.3085,
+      "candle_ts": "2027-01-01"
+    },
+    "BEML.NS|EARLY-BOSS": {
+      "mode": "EARLY-BOSS",
+      "direction": "BUY",
+      "entry_price": 2528.5,
+      "sl": 2365.0,
+      "candle_ts": "2027-01-01"
     }
   },
   "LT.NS|EARLY-BOSS|BUY": "2026-12-15",
@@ -265,7 +279,7 @@
   "PERSISTENT.NS|20EMA-PULLBACK|BUY": "2026-12-18",
   "INDIANB.NS|20EMA-PULLBACK|BUY": "2026-12-18",
   "BANKINDIA.NS|20EMA-PULLBACK|BUY": "2026-12-18",
-  "MCX.NS|20EMA-PULLBACK|BUY": "2026-12-18",
+  "MCX.NS|20EMA-PULLBACK|BUY": "2027-01-01",
   "BSE.NS|EARLY-BOSS|BUY": "2026-12-18",
   "ASTRAMICRO.NS|20EMA-PULLBACK|BUY": "2026-12-18",
   "PTCIL.NS|20EMA-PULLBACK|BUY": "2026-12-30",
@@ -332,5 +346,7 @@
   "EXIDEIND.NS|20EMA-PULLBACK|BUY": "2026-12-31",
   "TORNTPOWER.NS|SUPERTREND-FLIP|BUY": "2026-12-31",
   "LODHA.NS|20EMA-PULLBACK|BUY": "2026-12-31",
-  "DBL.NS|SUPERTREND-FLIP|BUY": "2026-12-31"
+  "DBL.NS|SUPERTREND-FLIP|BUY": "2026-12-31",
+  "AFFLE.NS|SUPERTREND-FLIP|BUY": "2027-01-01",
+  "BEML.NS|EARLY-BOSS|BUY": "2027-01-01"
 }
