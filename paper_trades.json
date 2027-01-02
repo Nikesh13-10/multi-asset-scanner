@@ -26,9 +26,9 @@
       "partial_exit_price": null,
       "partial_exit_date": null,
       "partial_pnl": 0.0,
-      "last_price": 1352.0,
-      "last_date": "2026-12-31",
-      "unrealized_pnl": 2481.4
+      "last_price": 1390.0,
+      "last_date": "2027-01-01",
+      "unrealized_pnl": 3925.4
     },
     {
       "id": "HONASA_2026-12-17_20EMA-PULLBACK",
@@ -52,9 +52,9 @@
       "partial_exit_price": null,
       "partial_exit_date": null,
       "partial_pnl": 0.0,
-      "last_price": 582.0,
-      "last_date": "2026-12-31",
-      "unrealized_pnl": 2060.35
+      "last_price": 604.8,
+      "last_date": "2027-01-01",
+      "unrealized_pnl": 4089.55
     },
     {
       "id": "SONACOMS_2026-12-28_NR7-BREAKOUT",
@@ -78,9 +78,9 @@
       "partial_exit_price": null,
       "partial_exit_date": null,
       "partial_pnl": 0.0,
-      "last_price": 1034.0,
-      "last_date": "2026-12-31",
-      "unrealized_pnl": 551.0
+      "last_price": 1025.3,
+      "last_date": "2027-01-01",
+      "unrealized_pnl": 385.7
     },
     {
       "id": "COFORGE_2026-12-30_NR7-BREAKOUT",
@@ -104,9 +104,9 @@
       "partial_exit_price": null,
       "partial_exit_date": null,
       "partial_pnl": 0.0,
-      "last_price": 2290.0,
-      "last_date": "2026-12-31",
-      "unrealized_pnl": -3.0
+      "last_price": 2271.2,
+      "last_date": "2027-01-01",
+      "unrealized_pnl": -59.4
     }
   ],
   "closed_trades": [
@@ -235,5 +235,5 @@
       "status": "\ud83d\udd04 20EMA EXIT"
     }
   ],
-  "last_updated": "2027-01-02 03:34 IST"
+  "last_updated": "2027-01-02 15:46 IST"
 }

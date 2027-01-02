@@ -230,13 +230,6 @@
       "entry_price": 1280.0,
       "sl": 1182.9872,
       "candle_ts": "2026-12-31"
-    },
-    "SYRMA.NS|20EMA-PULLBACK": {
-      "mode": "20EMA-PULLBACK",
-      "direction": "BUY",
-      "entry_price": 1651.5,
-      "sl": 1509.0046,
-      "candle_ts": "2026-12-31"
     }
   },
   "LT.NS|EARLY-BOSS|BUY": "2026-12-15",
